@@ -1,1 +1,19 @@
 .env
+
+# Gradle / Android
+.gradle/
+.kotlin/
+build/
+local.properties
+captures/
+*.apk
+*.aab
+
+# Signing
+*.jks
+*.keystore
+
+# IDE
+.idea/
+*.iml
+.DS_Store
