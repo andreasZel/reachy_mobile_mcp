@@ -3,7 +3,7 @@
 Project brief, protocol and flows: `HANDOFF.md`. Each task = one GitHub issue (same number) = one branch.
 
 ## Next task
-**#2 Android project skeleton** on `feat/2-android-skeleton`
+**#3 Spike: SpeechRecognizer with EXTRA_AUDIO_SOURCE** on `feat/3-stt-audio-source-spike` (needs the target phone over adb; #6 and #8 can start without it)
 
 ## How to work
 - `git checkout master && git pull`, then `git checkout -b feat/<issue>-<slug>`
@@ -19,6 +19,7 @@ Status: `todo` · `in progress` · `done` · `blocked` · `dropped`
 | 2026-12-05 | Kotlin + Jetpack Compose, minSdk 33 (`EXTRA_AUDIO_SOURCE`) |
 | 2026-12-05 | `training/` uses Python + PyTorch with an explicit training loop |
 | 2026-12-05 | Routing goes through a `Router` interface: keyword router first, Laya later if #5 passes |
+| 2026-12-05 | Build stack pinned to locally cached, compatible versions: Gradle 8.13, AGP 8.13.1, Kotlin 2.2.20, Compose BOM 2025.10.00, compile/target SDK 36. AGP 9.x / Kotlin 2.5 exist; upgrading is a separate change (AGP 9 has built-in Kotlin support) |
 
 ## Tasks
 
@@ -29,12 +30,15 @@ Issue #1 · `feat/1-project-tooling` · **done**
 - [x] Issues #1–#16 and this file
 
 ### 2. Android project skeleton
-Issue #2 · `feat/2-android-skeleton` · **todo**
-- [ ] Gradle Kotlin DSL, version catalog, Compose, minSdk 33
-- [ ] Foreground service to host the server
-- [ ] Settings screen: port, phone IP
-- [ ] Release signing from `BOOKL_*` env vars
-- [ ] `.gitignore` for build outputs, `local.properties`, keystores
+Issue #2 · `feat/2-android-skeleton` · **done**
+- [x] Gradle Kotlin DSL, version catalog, Compose, minSdk 33
+- [x] Foreground service to host the server
+- [x] Settings screen: port, phone IP
+- [x] Release signing from `BOOKL_*` env vars
+- [x] `.gitignore` for build outputs, `local.properties`, keystores
+- [ ] Run on the target phone (no device was connected; `assembleDebug` and `lintDebug` pass)
+
+Notes: package `io.github.andreaszel.reachymobile`. `ServerService` is a `connectedDevice` foreground service that only publishes `ServerStatus` for now; #6 adds the socket. Port is in `AppSettings` (SharedPreferences, default 8765). Signing reads env vars first, then `.env`; if the keystore file is missing the release APK is unsigned. Build: `.\gradlew.bat assembleDebug`, install: `adb install -r app\build\outputs\apk\debug\app-debug.apk`.
 
 ### 3. Spike: SpeechRecognizer with EXTRA_AUDIO_SOURCE
 Issue #3 · `feat/3-stt-audio-source-spike` · **todo** · needs #2
