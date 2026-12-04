@@ -42,7 +42,7 @@ const parseFlags = (args) => {
     return { flags, positional };
 };
 
-const bodyFrom = (flags) => flags["body-file"] ? readFileSync(resolve(flags["body-file"]), "utf8") : flags.body ?? "";
+const bodyFrom = (flags) => flags["body-file"] ? readFileSync(resolve(flags["body-file"]), "utf8").replace(/^﻿/, "") : flags.body ?? "";
 
 const commands = {
     "issue create": async ({ flags }) => {
@@ -75,6 +75,13 @@ const commands = {
     "pr create": async ({ flags }) => {
         const pr = await api("POST", "/pulls", { title: flags.title, head: flags.head, base: flags.base ?? "master", body: bodyFrom(flags) });
         console.log(`#${pr.number} ${pr.html_url}`);
+    },
+    "pr edit": async ({ positional, flags }) => {
+        const patch = {};
+        if (flags.title) patch.title = flags.title;
+        if (flags.body || flags["body-file"]) patch.body = bodyFrom(flags);
+        const p = await api("PATCH", `/pulls/${positional[0]}`, patch);
+        console.log(`#${p.number} updated ${p.html_url}`);
     },
     "pr list": async ({ flags }) => {
         const prs = await api("GET", `/pulls?state=${flags.state ?? "open"}&per_page=100`);
