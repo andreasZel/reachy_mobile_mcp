@@ -7,16 +7,18 @@ import io.ktor.websocket.WebSocketSession
 import io.ktor.websocket.readText
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
 import kotlinx.serialization.SerializationException
 import kotlin.time.Duration
 
-internal class RobotConnection(private val socket: WebSocketSession, private val log: (String) -> Unit) : RobotLink {
+internal class RobotConnection(private val socket: WebSocketSession, private val log: (String) -> Unit) : RobotLink, IdleFrameSource {
     private val session = RobotSession()
     private val mutex = Mutex()
     private var pendingFrames: CompletableDeferred<List<ByteArray>>? = null
@@ -27,10 +29,29 @@ internal class RobotConnection(private val socket: WebSocketSession, private val
 
     override suspend fun captureFrames(count: Int, timeout: Duration): List<ByteArray> {
         val deferred = CompletableDeferred<List<ByteArray>>()
+        mutex.withLock { requestLocked(deferred, count) }
+        return awaitFrames(deferred, timeout)
+    }
+
+    override suspend fun captureWhileIdle(count: Int, timeout: Duration): List<ByteArray> {
+        val deferred = CompletableDeferred<List<ByteArray>>()
         mutex.withLock {
-            pendingFrames = deferred
-            sendLocked(PhoneMessage.CaptureFrames(count))
+            check(session.state == SessionState.Idle) { "Robot is busy (${session.state})" }
+            requestLocked(deferred, count)
         }
+        try {
+            return awaitFrames(deferred, timeout)
+        } finally {
+            withContext(NonCancellable) { runCatching { mutex.withLock { sendLocked(PhoneMessage.Idle) } }.onFailure { log("Idle after capture failed: $it") } }
+        }
+    }
+
+    private suspend fun requestLocked(deferred: CompletableDeferred<List<ByteArray>>, count: Int) {
+        pendingFrames = deferred
+        sendLocked(PhoneMessage.CaptureFrames(count))
+    }
+
+    private suspend fun awaitFrames(deferred: CompletableDeferred<List<ByteArray>>, timeout: Duration): List<ByteArray> {
         try {
             return withTimeout(timeout) { deferred.await() }
         } finally {

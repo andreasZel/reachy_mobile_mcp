@@ -16,7 +16,7 @@ import java.util.concurrent.atomic.AtomicReference
 import kotlin.time.Duration.Companion.seconds
 
 // WebSocket server for a single robot client
-class RobotServer(private val port: Int, private val handler: RobotHandler, private val log: (String) -> Unit, private val onRobotConnected: (Boolean) -> Unit = {}) {
+class RobotServer(private val port: Int, private val handler: RobotHandler, private val log: (String) -> Unit, private val onRobotChanged: (IdleFrameSource?) -> Unit = {}) {
     private val active = AtomicReference<RobotConnection?>(null)
 
     private val engine = embeddedServer(CIO, port = port, host = "0.0.0.0") {
@@ -50,12 +50,12 @@ class RobotServer(private val port: Int, private val handler: RobotHandler, priv
             return
         }
         log("Robot connected from $remote")
-        onRobotConnected(true)
+        onRobotChanged(connection)
         try {
             connection.run(handler)
         } finally {
             active.set(null)
-            onRobotConnected(false)
+            onRobotChanged(null)
             log("Robot disconnected")
         }
     }

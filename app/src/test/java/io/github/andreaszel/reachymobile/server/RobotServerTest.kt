@@ -11,14 +11,18 @@ import io.ktor.websocket.DefaultWebSocketSession
 import io.ktor.websocket.close
 import io.ktor.websocket.readText
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.TimeoutCancellationException
+import kotlinx.coroutines.async
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.net.ServerSocket
 import java.util.concurrent.LinkedBlockingQueue
 import java.util.concurrent.TimeUnit
+import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.seconds
 
 class RobotServerTest {
@@ -26,6 +30,7 @@ class RobotServerTest {
     private val logs = LinkedBlockingQueue<String>()
     private val client = HttpClient(CIO) { install(WebSockets) }
     private var server: RobotServer? = null
+    private val connected = CompletableDeferred<IdleFrameSource>()
 
     @After
     fun tearDown() {
@@ -85,8 +90,67 @@ class RobotServerTest {
         first.close()
     }
 
+    @Test
+    fun appCaptureWhileIdleSendsIdleAfterFrames() = runBlocking {
+        start(LoggingRobotHandler { logs.add(it) })
+        val robot = connect()
+        val source = withTimeout(5.seconds) { connected.await() }
+        val frames = async { source.captureWhileIdle(2, 5.seconds) }
+        assertEquals("""{"type":"capture_frames","count":2}""", robot.nextText())
+        robot.send(Frame.Binary(true, ByteArray(100)))
+        robot.send(Frame.Binary(true, ByteArray(200)))
+        robot.send(Frame.Text("""{"type":"frames_done"}"""))
+        assertEquals(listOf(100, 200), frames.await().map { it.size })
+        assertEquals("""{"type":"idle"}""", robot.nextText())
+        robot.send(Frame.Text("""{"type":"command_start"}"""))
+        robot.send(Frame.Text("""{"type":"command_end"}"""))
+        assertEquals("""{"type":"idle"}""", robot.nextText())
+        robot.close()
+    }
+
+    @Test
+    fun appCaptureFailsWhileRobotIsBusy() = runBlocking {
+        val release = CompletableDeferred<Unit>()
+        val busy = CompletableDeferred<Unit>()
+        start(object : RobotHandler {
+            override suspend fun onCommand(robot: RobotLink, pcm: ByteArray) {
+                busy.complete(Unit)
+                release.await()
+                robot.send(PhoneMessage.Idle)
+            }
+
+            override suspend fun onStreamAudio(robot: RobotLink, pcm: ByteArray) {
+            }
+
+            override suspend fun onStopRequested(robot: RobotLink) {
+            }
+        })
+        val robot = connect()
+        val source = withTimeout(5.seconds) { connected.await() }
+        robot.send(Frame.Text("""{"type":"command_start"}"""))
+        robot.send(Frame.Text("""{"type":"command_end"}"""))
+        withTimeout(5.seconds) { busy.await() }
+        val error = runCatching { source.captureWhileIdle(2, 5.seconds) }.exceptionOrNull()
+        assertTrue(error is IllegalStateException && error.message!!.startsWith("Robot is busy"))
+        release.complete(Unit)
+        assertEquals("""{"type":"idle"}""", robot.nextText())
+        robot.close()
+    }
+
+    @Test
+    fun appCaptureTimeoutStillSendsIdle() = runBlocking {
+        start(LoggingRobotHandler { logs.add(it) })
+        val robot = connect()
+        val source = withTimeout(5.seconds) { connected.await() }
+        val error = async { runCatching { source.captureWhileIdle(1, 300.milliseconds) }.exceptionOrNull() }
+        assertEquals("""{"type":"capture_frames","count":1}""", robot.nextText())
+        assertEquals("""{"type":"idle"}""", robot.nextText())
+        assertTrue(error.await() is TimeoutCancellationException)
+        robot.close()
+    }
+
     private suspend fun start(handler: RobotHandler) {
-        server = RobotServer(port, handler, { logs.add(it) }).also { it.start() }
+        server = RobotServer(port, handler, { logs.add(it) }) { if (it != null) connected.complete(it) }.also { it.start() }
     }
 
     private suspend fun connect(): DefaultWebSocketSession = client.webSocketSession("ws://127.0.0.1:$port/")

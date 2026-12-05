@@ -3,7 +3,7 @@
 Project brief, protocol and flows: `HANDOFF.md`. Each task = one GitHub issue (same number) = one branch.
 
 ## Next task
-**#10 Notes tools** on `feat/10-notes-tools` (branched from `feat/7-command-transcription`): code and JVM tests done; the fake-robot notes WAV check needs the phone. #7 and #9 wait for their fake-robot checks; #5, #6, #8 and #3 still need the phone. Next code-only task: #11 (mood dataset capture)
+**#11 Mood dataset capture** on `feat/11-mood-dataset-capture` (branched from `feat/10-notes-tools`): code and JVM tests done; capturing real sessions needs the phone and robot. Next code-only task: #12 can start its scripts once there is data. #10, #7 and #9 wait for their fake-robot checks; #5, #6, #8 and #3 still need the phone.
 
 ## How to work
 - `git checkout master && git pull`, then `git checkout -b feat/<issue>-<slug>`
@@ -135,11 +135,15 @@ Issue #10 · `feat/10-notes-tools` · **in progress** · needs #9 (branched from
 Notes: `notes/NoteTaker` holds one session at a time. `start(language)` writes `notes/notes-<yyyy-MM-dd_HH-mm-ss>.md` (adds `-2` if that name exists) in the app's external files dir with a `# Notes <time>` heading, then sends `start_stream` to the robot attached last (`CommandHandler.onCommand` calls `attach`). Stream audio is buffered (capped at 5 min, the rest is dropped and logged). `stop()` sends `stop_stream`, transcribes the buffer once with `PcmRecognizer` (the language the command was recognized in first, then the other default languages, first non-empty result wins, timeout of audio length + 10 s each), appends the text and a `_N s of audio, el-GR_` line (or `_No speech recognized_`), then sends `idle`. If every language fails it writes `_Transcription failed: ..._` and the tool returns `isError`, so the robot gets `error`. A start while a session is still open (the robot dropped mid-notes) closes the old file with `_Interrupted_`. This is the single-session recognizer: one `SpeechRecognizer` run over the whole buffer, so its endpointer may stop at a long pause and drop later speech, and the transcript only appears after stop; #15 replaces it with continuous segments. MCP: `start_transcription` takes an optional `language` argument (`CommandExecutor.run` passes the command's language), `stop_transcription` takes none; errors (`No robot connected`, `No notes session running`) come back as `isError`. `CommandHandler.onStopRequested` -> `CommandExecutor.stopNotes` -> `stop_transcription`. UI: `ui/NotesCard` lists the files newest first, tap one to show it. Logcat tag `Notes`. Tests: `NoteTakerTest`, plus notes cases in `ReachyMcpServerTest`, `CommandExecutorTest`, `CommandHandlerTest`. Phone check: `adb forward tcp:8765 tcp:8765`, `node scripts/fake_robot.mjs --wav take_notes.wav --notes-wav note.wav --realtime --timeout 120` (`--notes-wav` streams that WAV once, then sends `stop_requested`), then `adb pull /sdcard/Android/data/io.github.andreaszel.reachymobile/files/notes/`.
 
 ### 11. Mood dataset capture
-Issue #11 · `feat/11-mood-dataset-capture` · **todo** · needs #6
-- [ ] Debug capture mode saving `capture_frames` JPEGs
-- [ ] Label + session id per capture
-- [ ] Pull to PC via adb
-- [ ] Images git-ignored
+Issue #11 · `feat/11-mood-dataset-capture` · **in progress** · needs #6
+- [x] Debug capture mode saving `capture_frames` JPEGs
+- [x] Label + session id per capture
+- [x] Pull to PC via adb (`scripts/pull_dataset.mjs`)
+- [x] Images git-ignored
+- [ ] Capture several sessions with the robot on the target phone (no device)
+- [ ] PR
+
+Notes: "Dataset capture mode" switch on the main screen shows `ui/DatasetCaptureCard`: session id (default `<date>_day`, edit the tag for lighting/place, normalized to `[a-z0-9_-]`), frames per capture (1–30, default 10), one button per mood label. A button calls `ServerStatus.robot` (`IdleFrameSource`, published by `RobotServer` while a robot is connected) -> `RobotConnection.captureWhileIdle`: fails with `Robot is busy` unless the session is `Idle`, sends `capture_frames {count}`, waits for `frames_done` (20 s), then always sends `idle` (also on timeout). So the robot must answer `capture_frames` while idle, not only during a music command; no new message types. `dataset/DatasetStore` drops frames that are not JPEG (`FF D8 FF`), saves `dataset/<session>/<mood>/<session>_<mood>_<yyyyMMdd-HHmmss>[-N]_<NN>.jpg` in the app's external files dir and appends `file,session,label,captured_at` rows to `dataset/captures.csv`; the card lists counts per session. Training (#12) splits by the session folder. Pull: `node scripts/pull_dataset.mjs` (`adb pull` to `training/data/dataset`, prints counts); `training/data/` and a root `/dataset/` are git-ignored. Without the robot: `adb forward tcp:8765 tcp:8765`, `node scripts/fake_robot.mjs --frames-only --jpeg face.jpg --timeout 600` keeps a fake robot connected that answers captures. Logcat tag `Dataset`. Tests: `DatasetStoreTest`, capture-while-idle cases in `RobotServerTest` (frames then `idle`, busy robot refused, timeout still sends `idle`).
 
 ### 12. Mood model training
 Issue #12 · `feat/12-mood-training` · **todo** · needs #11

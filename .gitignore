@@ -24,3 +24,7 @@ __pycache__/
 spikes/laya/results*.json
 spikes/laya/onnx/
 spikes/laya/*.log
+
+# Face photos (mood dataset), never committed
+training/data/
+/dataset/

@@ -33,6 +33,7 @@ import io.github.andreaszel.reachymobile.server.ServerService
 import io.github.andreaszel.reachymobile.server.ServerState
 import io.github.andreaszel.reachymobile.server.ServerStatus
 import io.github.andreaszel.reachymobile.settings.AppSettings
+import io.github.andreaszel.reachymobile.ui.components.SwitchRow
 
 @Composable
 fun MainScreen(onOpenSpeechTest: () -> Unit) {
@@ -44,6 +45,7 @@ fun MainScreen(onOpenSpeechTest: () -> Unit) {
     var portInput by remember(port) { mutableStateOf(port.toString()) }
     val parsedPort = portInput.toIntOrNull()?.takeIf { it in AppSettings.PORT_RANGE }
     val running = serverState is ServerState.Running
+    var captureMode by remember { mutableStateOf(false) }
 
     Surface(modifier = Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
         Column(modifier = Modifier.safeDrawingPadding().verticalScroll(rememberScrollState()).padding(24.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
@@ -81,6 +83,10 @@ fun MainScreen(onOpenSpeechTest: () -> Unit) {
             NotesCard()
 
             MusicTestCard()
+
+            SwitchRow(label = "Dataset capture mode", checked = captureMode, onCheckedChange = { captureMode = it })
+
+            if (captureMode) DatasetCaptureCard()
         }
     }
 }

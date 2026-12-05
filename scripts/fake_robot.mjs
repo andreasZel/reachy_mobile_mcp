@@ -13,6 +13,8 @@ const usage = `Usage: node scripts/fake_robot.mjs [options]
   --notes-wav <file>       audio streamed once after start_stream, then stop_requested
                            (default: the command audio, repeated until --stop-after)
   --jpeg <file>            JPEG sent for each frame on capture_frames
+  --frames-only            send no command, stay connected answering capture_frames
+                           (for the app's dataset capture), exit 0 on --timeout
   --chunk-ms <n>           audio chunk length (default 100)
   --realtime               pace audio chunks in real time
   --stop-after <s>         send stop_requested after streaming for s seconds (default 5, without --notes-wav)
@@ -21,7 +23,7 @@ const usage = `Usage: node scripts/fake_robot.mjs [options]
 Sends the WAV as a command, answers capture_frames and start_stream, exits 0 on idle.
 Through adb: adb forward tcp:8765 tcp:8765, then --url ws://127.0.0.1:8765`;
 
-const { values: args } = parseArgs({ options: { url: { type: "string", default: "ws://127.0.0.1:8765" }, wav: { type: "string" }, "notes-wav": { type: "string" }, jpeg: { type: "string" }, "chunk-ms": { type: "string", default: "100" }, realtime: { type: "boolean", default: false }, "stop-after": { type: "string", default: "5" }, timeout: { type: "string", default: "60" }, help: { type: "boolean", short: "h", default: false } } });
+const { values: args } = parseArgs({ options: { url: { type: "string", default: "ws://127.0.0.1:8765" }, wav: { type: "string" }, "notes-wav": { type: "string" }, jpeg: { type: "string" }, "frames-only": { type: "boolean", default: false }, "chunk-ms": { type: "string", default: "100" }, realtime: { type: "boolean", default: false }, "stop-after": { type: "string", default: "5" }, timeout: { type: "string", default: "60" }, help: { type: "boolean", short: "h", default: false } } });
 
 if (args.help) {
     console.log(usage);
@@ -117,12 +119,12 @@ ws.binaryType = "arraybuffer";
 
 const timer = setTimeout(() => {
     log(`Timed out after ${args.timeout} s`);
-    process.exit(2);
+    process.exit(args["frames-only"] ? 0 : 2);
 }, Number(args.timeout) * 1000);
 
 ws.addEventListener("open", () => {
     log(`Connected to ${args.url}`);
-    sendCommand();
+    if (!args["frames-only"]) sendCommand();
 });
 
 ws.addEventListener("message", (event) => {
@@ -132,7 +134,7 @@ ws.addEventListener("message", (event) => {
     if (message.type === "capture_frames") sendFrames(message.count);
     if (message.type === "start_stream") stream();
     if (message.type === "stop_stream") streaming = false;
-    if (message.type === "idle" || message.type === "error") {
+    if ((message.type === "idle" || message.type === "error") && !args["frames-only"]) {
         streaming = false;
         clearTimeout(timer);
         ws.close();
