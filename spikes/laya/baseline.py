@@ -9,6 +9,7 @@ from collections import Counter, defaultdict
 from pathlib import Path
 
 import laya
+from laya.onnx_agent import ONNXAgent
 import psutil
 
 QUESTIONS = {
@@ -34,13 +35,14 @@ def main():
     parser.add_argument("--data", default=str(Path(__file__).with_name("commands.csv")))
     parser.add_argument("--threshold", type=float, default=0.8)
     parser.add_argument("--out", default=None)
+    parser.add_argument("--onnx", default=None, help="run this ONNX graph through laya.ONNXAgent")
     args = parser.parse_args()
 
     rows = list(csv.DictReader(open(args.data, encoding="utf-8")))
 
     rss_before = rss_mb()
     t0 = time.perf_counter()
-    agent = laya.Agent(args.model)
+    agent = ONNXAgent(args.model, onnx_path=args.onnx) if args.onnx else laya.Agent(args.model)
     load_s = time.perf_counter() - t0
     rss_loaded = rss_mb()
 

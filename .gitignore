@@ -21,4 +21,6 @@ captures/
 # Python spikes
 .venv/
 __pycache__/
-spikes/laya/results.json
+spikes/laya/results*.json
+spikes/laya/onnx/
+spikes/laya/*.log

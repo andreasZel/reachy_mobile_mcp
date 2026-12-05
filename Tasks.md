@@ -3,7 +3,7 @@
 Project brief, protocol and flows: `HANDOFF.md`. Each task = one GitHub issue (same number) = one branch.
 
 ## Next task
-**#5 Laya spike** on `feat/5-laya-spike` (branched from `feat/8-mcp-server-music`): PC baseline done (`spikes/laya/`), next is the ONNX int8 export and loading it on the phone with ONNX Runtime Android. #8 and #6 need the phone run and their PRs; #3 still waits for the phone
+**#5 Laya spike** on `feat/5-laya-spike` (branched from `feat/8-mcp-server-music`): PC baseline and ONNX int8 export done (`spikes/laya/`), next is loading it on the phone with ONNX Runtime Android (needs the device). #8 and #6 need the phone run and their PRs; #3 still waits for the phone
 
 ## How to work
 - `git checkout master && git pull`, then `git checkout -b feat/<issue>-<slug>`
@@ -66,7 +66,7 @@ Issue #4 · `feat/4-long-transcription-spike` · **todo** · needs #3
 Issue #5 · `feat/5-laya-spike` · **in progress** · needs #2
 - [x] Current docs, model format, license
 - [x] PC baseline on Greek/English commands (`spikes/laya/`)
-- [ ] ONNX int8 export
+- [x] ONNX int8 export
 - [ ] Load model + tokenizer on the phone
 - [ ] Load time, latency, memory
 - [ ] Greek and English commands
@@ -75,6 +75,8 @@ Issue #5 · `feat/5-laya-spike` · **in progress** · needs #2
 Notes: `convaiinnovations/laya-multilingual`, Apache 2.0. Not generative: a "System 1 decision model" (mmBERT-base + decision head, 322M params, 256k vocab, 1024 ctx). Input is text plus typed questions (`choice` / `score` / `noul`); each option is scored at its own `[MASK]` and softmaxed, so tool names can be the `choice` options with no retraining. Output has per-answer probabilities and `route` (`auto`/`review`), usable as the keyword-fallback gate. Files: `model.safetensors` 644 MB (likely F16); ONNX fp32 repack `verdict-models/laya-multilingual` is 1.29 GB with `tokenizer/tokenizer.json` and a `model.json` manifest; no quantized or mobile build published. Greek is not named (claims 100+ languages, benchmarked on MASSIVE's 51). Zero-shot typed-decision accuracy is low (0.342 multilingual), temperatures ship uncalibrated. Plan for Android: ONNX Runtime Android, our own int8 dynamic quantization of the ONNX export (~330 MB target), tokenizer from `tokenizer.json` (Kotlin port or ORT extensions), input encoding copied from the `laya` Python package / `model.json`. First step is a PC baseline with `pip install laya` on our Greek/English commands; if that is weak, drop to keyword routing without the phone work.
 
 PC baseline (`spikes/laya/baseline.py`, laya 0.5.12, CPU, 56 commands in `commands.csv`, one `choice` question over `play_mood_music` / `start_transcription` / `none`): zero-shot accuracy 0.86 Greek, 0.79 English. The encoder returns `answer_confidence` but no `route`; gating at 0.8 sends 32/56 to `auto` with 32/32 correct, and all 10 misses fall under the gate (mostly one-word or indirect commands such as "song", "notes", "βάλε κάτι να ακούσω" predicted `none`). So it works as "Laya when confident, keyword fallback otherwise", not as the only router. CPU: load 12 s from cache, ~1.6 GB RSS (fp32 in torch), median 260 ms per command. Since 0.5.0 `laya.Agent()` defaults to a 0.8B "vega" reader (too big for the phone); load the encoder by name. The package has `laya/onnx_agent.py` (`ONNXAgent`) with a NumPy input path (`laya/common.py`: `build_sequence`, `encode_text`, marker positions), which is the reference for the Kotlin port.
+
+ONNX (`spikes/laya/export_onnx.py`, table in its README): traced export (opset 17, dynamic rows/len/k) of `DecisionModel` with laya's CPU fast paths and torch's MHA fastpath off; inputs `input_ids`, `attention_mask`, `marker_pos` (int64), `marker_mask` (bool), `qtype` (int64), outputs `logits`, `act_logits`, the layout `ONNXAgent` expects. fp32 ONNX matches torch exactly (0.82, same misses, 175 ms vs 259 ms). Dynamic int8 of MatMul/Gemm/Gather: per-channel weights break it (all answers ~uniform), per-tensor works; 7-bit weights (`reduce_range`) keep the gate clean (0.80, 20/20 correct at >= 0.8, 28/28 at >= 0.7) while 8-bit gets 0.82 but lets 2 wrong Greek answers through at 0.81/0.84, likely u8s8 saturation on this x86 CPU, so compare both on the phone's ARM CPU. int8: 308 MB file, ~650 MB RSS, 175 ms median on the PC. Graph uses only standard `ai.onnx` ops, so the full `onnxruntime-android` AAR runs it (not the reduced mobile build).
 
 ### 6. WebSocket server and protocol
 Issue #6 · `feat/6-websocket-server` · **in progress** · needs #2
