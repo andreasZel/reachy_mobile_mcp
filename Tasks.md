@@ -3,7 +3,7 @@
 Project brief, protocol and flows: `HANDOFF.md`. Each task = one GitHub issue (same number) = one branch.
 
 ## Next task
-**#8 MCP server, song lists and playback** on `feat/8-mcp-server-music`: code done and tested on the JVM, needs a song played on the target phone and the PR. #6 also needs the phone run and its PR (#8 is branched from it); #3 still waits for the phone
+**#5 Laya spike** on `feat/5-laya-spike` (branched from `feat/8-mcp-server-music`): docs checked, next is a PC baseline with the `laya` Python package on Greek/English commands, then ONNX int8 on the phone. #8 and #6 need the phone run and their PRs; #3 still waits for the phone
 
 ## How to work
 - `git checkout master && git pull`, then `git checkout -b feat/<issue>-<slug>`
@@ -63,12 +63,14 @@ Issue #4 · `feat/4-long-transcription-spike` · **todo** · needs #3
 - [ ] Approach in Decisions
 
 ### 5. Spike: Laya model on Android
-Issue #5 · `feat/5-laya-spike` · **todo** · needs #2
-- [ ] Current docs, model format, license
+Issue #5 · `feat/5-laya-spike` · **in progress** · needs #2
+- [x] Current docs, model format, license
 - [ ] Load model + tokenizer on the phone
 - [ ] Load time, latency, memory
 - [ ] Greek and English commands
 - [ ] Laya vs keyword decision in Decisions
+
+Notes: `convaiinnovations/laya-multilingual`, Apache 2.0. Not generative: a "System 1 decision model" (mmBERT-base + decision head, 322M params, 256k vocab, 1024 ctx). Input is text plus typed questions (`choice` / `score` / `noul`); each option is scored at its own `[MASK]` and softmaxed, so tool names can be the `choice` options with no retraining. Output has per-answer probabilities and `route` (`auto`/`review`), usable as the keyword-fallback gate. Files: `model.safetensors` 644 MB (likely F16); ONNX fp32 repack `verdict-models/laya-multilingual` is 1.29 GB with `tokenizer/tokenizer.json` and a `model.json` manifest; no quantized or mobile build published. Greek is not named (claims 100+ languages, benchmarked on MASSIVE's 51). Zero-shot typed-decision accuracy is low (0.342 multilingual), temperatures ship uncalibrated. Plan for Android: ONNX Runtime Android, our own int8 dynamic quantization of the ONNX export (~330 MB target), tokenizer from `tokenizer.json` (Kotlin port or ORT extensions), input encoding copied from the `laya` Python package / `model.json`. First step is a PC baseline with `pip install laya` on our Greek/English commands; if that is weak, drop to keyword routing without the phone work.
 
 ### 6. WebSocket server and protocol
 Issue #6 · `feat/6-websocket-server` · **in progress** · needs #2
