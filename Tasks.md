@@ -3,7 +3,7 @@
 Project brief, protocol and flows: `HANDOFF.md`. Each task = one GitHub issue (same number) = one branch.
 
 ## Next task
-**#3 Spike: SpeechRecognizer with EXTRA_AUDIO_SOURCE** on `feat/3-stt-audio-source-spike` (needs the target phone over adb; #6 and #8 can start without it)
+**#6 WebSocket server and protocol** on `feat/6-websocket-server`: code done and tested on the JVM, needs a run on the target phone and the PR. #3 still waits for the phone; #8 can start without it
 
 ## How to work
 - `git checkout master && git pull`, then `git checkout -b feat/<issue>-<slug>`
@@ -19,6 +19,8 @@ Status: `todo` · `in progress` · `done` · `blocked` · `dropped`
 | 2026-12-05 | Kotlin + Jetpack Compose, minSdk 33 (`EXTRA_AUDIO_SOURCE`) |
 | 2026-12-05 | `training/` uses Python + PyTorch with an explicit training loop |
 | 2026-12-05 | Routing goes through a `Router` interface: keyword router first, Laya later if #5 passes |
+| 2026-12-05 | Ktor 3.3.0 + kotlinx.serialization 1.9.0 for the server (built for Kotlin 2.2; Ktor 3.6 exists, upgrade with the build stack) |
+| 2026-12-05 | `scripts/fake_robot.mjs` is plain Node 22 (built-in `WebSocket`), no Python or npm dependencies |
 | 2026-12-05 | Build stack pinned to locally cached, compatible versions: Gradle 8.13, AGP 8.13.1, Kotlin 2.2.20, Compose BOM 2025.10.00, compile/target SDK 36. AGP 9.x / Kotlin 2.5 exist; upgrading is a separate change (AGP 9 has built-in Kotlin support) |
 
 ## Tasks
@@ -68,12 +70,16 @@ Issue #5 · `feat/5-laya-spike` · **todo** · needs #2
 - [ ] Laya vs keyword decision in Decisions
 
 ### 6. WebSocket server and protocol
-Issue #6 · `feat/6-websocket-server` · **todo** · needs #2
-- [ ] Ktor CIO WebSocket server, configurable port
-- [ ] kotlinx.serialization message types
-- [ ] Binary dispatch (audio vs JPEG)
-- [ ] Session state machine
-- [ ] `scripts/fake_robot` WAV sender
+Issue #6 · `feat/6-websocket-server` · **in progress** · needs #2
+- [x] Ktor CIO WebSocket server, configurable port
+- [x] kotlinx.serialization message types
+- [x] Binary dispatch (audio vs JPEG)
+- [x] Session state machine
+- [x] `scripts/fake_robot` WAV sender
+- [ ] Run on the target phone (no device; no emulator either, the hypervisor driver is not installed)
+- [ ] PR
+
+Notes: `server/RobotServer` (Ktor CIO, path `/`, single robot, a second one is closed with 1013) -> `RobotConnection` (socket loop, implements `RobotLink`) -> `RobotSession` (pure state machine: what a binary frame means, which messages are valid now) -> `RobotHandler`. Handler events run one at a time off the read loop, so a handler can `await robot.captureFrames(count, timeout)` while frames arrive. A handler exception sends `error`. `LoggingRobotHandler` is the placeholder: logs the command audio length and replies `idle`; #7 replaces it. Command audio is capped at 60 s. Protocol types: `server/protocol/`. Logcat tag `RobotServer`; bind failures show in the UI (`ServerState.Failed`). Tests: `.\gradlew.bat testDebugUnitTest` (session, JSON shapes, and a real server on the JVM with a Ktor client). Fake robot: `node scripts/fake_robot.mjs --help`; through adb run `adb forward tcp:8765 tcp:8765` first. Verified against the JVM server: command -> `idle`; command -> `capture_frames` -> 3 JPEGs -> `start_stream` -> `stop_requested` -> `stop_stream` + `idle`.
 
 ### 7. Command transcription
 Issue #7 · `feat/7-command-transcription` · **todo** · needs #3, #6

@@ -16,5 +16,6 @@ object ServerStatus {
 
 sealed interface ServerState {
     data object Stopped : ServerState
-    data class Running(val port: Int) : ServerState
+    data class Running(val port: Int, val robotConnected: Boolean = false) : ServerState
+    data class Failed(val message: String) : ServerState
 }

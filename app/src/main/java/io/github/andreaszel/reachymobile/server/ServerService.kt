@@ -7,14 +7,21 @@ import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
 import android.content.pm.ServiceInfo
+import android.util.Log
 import androidx.core.app.ServiceCompat
 import androidx.lifecycle.LifecycleService
+import androidx.lifecycle.lifecycleScope
 import io.github.andreaszel.reachymobile.MainActivity
 import io.github.andreaszel.reachymobile.R
 import io.github.andreaszel.reachymobile.settings.AppSettings
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlin.concurrent.thread
 
-// Hosts the robot WebSocket server (added in #6)
+// Hosts the robot WebSocket server
 class ServerService : LifecycleService() {
+    private var server: RobotServer? = null
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         super.onStartCommand(intent, flags, startId)
@@ -24,13 +31,33 @@ class ServerService : LifecycleService() {
         }
         val port = AppSettings.get(this).port.value
         ServiceCompat.startForeground(this, NOTIFICATION_ID, buildNotification(port), ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE)
-        ServerStatus.update(ServerState.Running(port))
+        if (server == null) startServer(port)
         return START_STICKY
     }
 
     override fun onDestroy() {
-        ServerStatus.update(ServerState.Stopped)
+        server?.let { thread(name = "robot-server-stop") { it.stop() } }
+        server = null
+        if (ServerStatus.state.value !is ServerState.Failed) ServerStatus.update(ServerState.Stopped)
         super.onDestroy()
+    }
+
+    private fun startServer(port: Int) {
+        val log: (String) -> Unit = { Log.i(TAG, it) }
+        val robotServer = RobotServer(port, LoggingRobotHandler(log), log) { connected -> ServerStatus.update(ServerState.Running(port, connected)) }
+        server = robotServer
+        lifecycleScope.launch(Dispatchers.IO) {
+            try {
+                robotServer.start()
+                ServerStatus.update(ServerState.Running(port))
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Log.e(TAG, "Server failed to start on port $port", e)
+                ServerStatus.update(ServerState.Failed("Port $port: ${e.message ?: e::class.simpleName}"))
+                stopSelf()
+            }
+        }
     }
 
     private fun buildNotification(port: Int): Notification {
@@ -41,6 +68,7 @@ class ServerService : LifecycleService() {
     }
 
     companion object {
+        const val TAG = "RobotServer"
         private const val CHANNEL_ID = "server"
         private const val NOTIFICATION_ID = 1
         private const val ACTION_STOP = "stop"

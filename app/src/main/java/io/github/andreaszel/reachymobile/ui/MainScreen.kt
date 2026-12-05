@@ -51,7 +51,11 @@ fun MainScreen(onOpenSpeechTest: () -> Unit) {
                 Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     Text(text = "Robot connects to", style = MaterialTheme.typography.labelLarge)
                     Text(text = if (ip != null) "ws://$ip:$port" else "No network connection", style = MaterialTheme.typography.titleLarge)
-                    Text(text = if (running) "Server running" else "Server stopped", color = if (running) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant)
+                    when (val state = serverState) {
+                        is ServerState.Running -> Text(text = if (state.robotConnected) "Server running, robot connected" else "Server running, waiting for robot", color = MaterialTheme.colorScheme.primary)
+                        is ServerState.Failed -> Text(text = "Server failed: ${state.message}", color = MaterialTheme.colorScheme.error)
+                        ServerState.Stopped -> Text(text = "Server stopped", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    }
                 }
             }
 
