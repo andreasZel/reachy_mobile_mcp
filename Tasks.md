@@ -3,7 +3,7 @@
 Project brief, protocol and flows: `HANDOFF.md`. Each task = one GitHub issue (same number) = one branch.
 
 ## Next task
-**#6 WebSocket server and protocol** on `feat/6-websocket-server`: code done and tested on the JVM, needs a run on the target phone and the PR. #3 still waits for the phone; #8 can start without it
+**#8 MCP server, song lists and playback** on `feat/8-mcp-server-music`: code done and tested on the JVM, needs a song played on the target phone and the PR. #6 also needs the phone run and its PR (#8 is branched from it); #3 still waits for the phone
 
 ## How to work
 - `git checkout master && git pull`, then `git checkout -b feat/<issue>-<slug>`
@@ -22,6 +22,7 @@ Status: `todo` · `in progress` · `done` · `blocked` · `dropped`
 | 2026-12-05 | Ktor 3.3.0 + kotlinx.serialization 1.9.0 for the server (built for Kotlin 2.2; Ktor 3.6 exists, upgrade with the build stack) |
 | 2026-12-05 | `scripts/fake_robot.mjs` is plain Node 22 (built-in `WebSocket`), no Python or npm dependencies |
 | 2026-12-05 | Build stack pinned to locally cached, compatible versions: Gradle 8.13, AGP 8.13.1, Kotlin 2.2.20, Compose BOM 2025.10.00, compile/target SDK 36. AGP 9.x / Kotlin 2.5 exist; upgrading is a separate change (AGP 9 has built-in Kotlin support) |
+| 2026-12-05 | MCP Kotlin SDK 0.10.0 (`kotlin-sdk-client` + `kotlin-sdk-server`): newest release built with Kotlin 2.2 / Ktor 3.2; 0.11+ needs Kotlin 2.3. Playback with `MediaPlayer`, no ExoPlayer dependency |
 
 ## Tasks
 
@@ -89,11 +90,15 @@ Issue #7 · `feat/7-command-transcription` · **todo** · needs #3, #6
 - [ ] Transcript in UI
 
 ### 8. MCP server, song lists and playback
-Issue #8 · `feat/8-mcp-server-music` · **todo** · needs #2
-- [ ] Kotlin MCP SDK, in-process transport
-- [ ] `play_mood_music(mood)`
-- [ ] Song lists config, playback
-- [ ] Stub transcription tools
+Issue #8 · `feat/8-mcp-server-music` · **in progress** · needs #2 (branched from `feat/6-websocket-server`)
+- [x] Kotlin MCP SDK, in-process transport
+- [x] `play_mood_music(mood)`
+- [x] Song lists config, playback
+- [x] Stub transcription tools
+- [ ] Play a song on the target phone (no device; the MCP call path is tested on the JVM)
+- [ ] PR
+
+Notes: `mcp/ReachyMcpServer` registers the tools on an SDK `Server`; `mcp/McpHost` owns it plus one in-process `Client` (`client()` connects lazily), `McpHost.get(context)` is the app-wide instance the router (#9) will use. `mcp/InProcessTransport.linkedPair()` is our own channel transport on `AbstractClientTransport` (the SDK's `ChannelTransport` is in the experimental testing artifact). Tool errors come back as `CallToolResult(isError = true)`: unknown mood, empty list, playback failure; `start_transcription` / `stop_transcription` always return `isError` until #10. Song lists: `songs.json` in the app's external files dir (`/sdcard/Android/data/io.github.andreaszel.reachymobile/files/`), created empty on first use, keys `positive` / `neutral` / `negative`, each a list of file paths (relative to that folder or absolute) or URLs; it is re-read on every call. `music/MediaSongPlayer` uses `MediaPlayer`, one song at a time. Try it: `adb push song.mp3 /sdcard/Android/data/io.github.andreaszel.reachymobile/files/music/`, edit `songs.json` to `{"positive": ["music/song.mp3"]}` and push it, then the "Music test" card on the main screen calls `play_mood_music` through the MCP client. Tests: `ReachyMcpServerTest` (client -> server over the in-process transport with a fake player), `SongListFileTest`.
 
 ### 9. Keyword router (MCP client)
 Issue #9 · `feat/9-keyword-router` · **todo** · needs #7, #8
