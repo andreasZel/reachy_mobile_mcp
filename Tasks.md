@@ -3,7 +3,7 @@
 Project brief, protocol and flows: `HANDOFF.md`. Each task = one GitHub issue (same number) = one branch.
 
 ## Next task
-**#7 Command transcription** on `feat/7-command-transcription` (branched from `feat/9-keyword-router`): code and JVM tests done; the fake-robot Greek/English WAV check needs the phone, and the recognizer config may change with #3. #9 waits for #7's fake-robot check; #5, #6, #8 and #3 still need the phone
+**#10 Notes tools** on `feat/10-notes-tools` (branched from `feat/7-command-transcription`): code and JVM tests done; the fake-robot notes WAV check needs the phone. #7 and #9 wait for their fake-robot checks; #5, #6, #8 and #3 still need the phone. Next code-only task: #11 (mood dataset capture)
 
 ## How to work
 - `git checkout master && git pull`, then `git checkout -b feat/<issue>-<slug>`
@@ -124,11 +124,15 @@ Issue #9 · `feat/9-keyword-router` · **in progress** · needs #7, #8 (branched
 Notes: `router/Router` (`suspend route(text): Route`, `PLAY_MUSIC` / `START_NOTES` / `UNKNOWN`) so `LayaRouter` (#14) drops in. `KeywordRouter`: `TextNormalizer` lowercases, strips accents and diaeresis (NFD, drop marks), maps `ς` to `σ` and splits on non-letters; a word matches a stem it starts with (`τραγουδ`, `μουσικ`, `σημειω`, `καταγρ`/`κατεγρ`, `song`, `note`, `writ`, ...), the route with most matched words wins, a tie ("write a song") or no match is `UNKNOWN`. Scores 56/56 on `spikes/laya/commands.csv` (the set Laya got 0.86 el / 0.79 en on; the test reads that file, so new phrases there are checked too); it is a small hand-written set, so expect misses on real speech. `router/CommandExecutor` is the MCP client side: `run(robot, text)` routes, then `UNKNOWN` -> `error`, music -> mood source (defaults to `neutral` until #13) -> `play_mood_music` -> `idle`, notes -> `start_transcription` (which sends `start_stream` itself in #10, so no `idle`); a tool `isError` or exception becomes `error` with its text. Not wired into `RobotHandler` yet: #7 adds STT and calls `CommandExecutor(KeywordRouter(), McpHost.get(context)::client)` with the transcript. Tests: `KeywordRouterTest`, `CommandExecutorTest` (real in-process MCP server, fake player and robot).
 
 ### 10. Notes tools
-Issue #10 · `feat/10-notes-tools` · **todo** · needs #9
-- [ ] `start_transcription()` -> `start_stream`, timestamped Markdown file
-- [ ] Write recognized text
-- [ ] `stop_requested` -> `stop_transcription()` -> `stop_stream`, `idle`
-- [ ] Notes list in the app
+Issue #10 · `feat/10-notes-tools` · **in progress** · needs #9 (branched from `feat/7-command-transcription`)
+- [x] `start_transcription()` -> `start_stream`, timestamped Markdown file
+- [x] Write recognized text
+- [x] `stop_requested` -> `stop_transcription()` -> `stop_stream`, `idle`
+- [x] Notes list in the app
+- [ ] Fake robot notes WAV -> Markdown file on the target phone (no device)
+- [ ] PR
+
+Notes: `notes/NoteTaker` holds one session at a time. `start(language)` writes `notes/notes-<yyyy-MM-dd_HH-mm-ss>.md` (adds `-2` if that name exists) in the app's external files dir with a `# Notes <time>` heading, then sends `start_stream` to the robot attached last (`CommandHandler.onCommand` calls `attach`). Stream audio is buffered (capped at 5 min, the rest is dropped and logged). `stop()` sends `stop_stream`, transcribes the buffer once with `PcmRecognizer` (the language the command was recognized in first, then the other default languages, first non-empty result wins, timeout of audio length + 10 s each), appends the text and a `_N s of audio, el-GR_` line (or `_No speech recognized_`), then sends `idle`. If every language fails it writes `_Transcription failed: ..._` and the tool returns `isError`, so the robot gets `error`. A start while a session is still open (the robot dropped mid-notes) closes the old file with `_Interrupted_`. This is the single-session recognizer: one `SpeechRecognizer` run over the whole buffer, so its endpointer may stop at a long pause and drop later speech, and the transcript only appears after stop; #15 replaces it with continuous segments. MCP: `start_transcription` takes an optional `language` argument (`CommandExecutor.run` passes the command's language), `stop_transcription` takes none; errors (`No robot connected`, `No notes session running`) come back as `isError`. `CommandHandler.onStopRequested` -> `CommandExecutor.stopNotes` -> `stop_transcription`. UI: `ui/NotesCard` lists the files newest first, tap one to show it. Logcat tag `Notes`. Tests: `NoteTakerTest`, plus notes cases in `ReachyMcpServerTest`, `CommandExecutorTest`, `CommandHandlerTest`. Phone check: `adb forward tcp:8765 tcp:8765`, `node scripts/fake_robot.mjs --wav take_notes.wav --notes-wav note.wav --realtime --timeout 120` (`--notes-wav` streams that WAV once, then sends `stop_requested`), then `adb pull /sdcard/Android/data/io.github.andreaszel.reachymobile/files/notes/`.
 
 ### 11. Mood dataset capture
 Issue #11 · `feat/11-mood-dataset-capture` · **todo** · needs #6

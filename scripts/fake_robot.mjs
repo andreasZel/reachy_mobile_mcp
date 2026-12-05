@@ -10,16 +10,18 @@ const usage = `Usage: node scripts/fake_robot.mjs [options]
 
   --url <ws://host:port>   phone address (default ws://127.0.0.1:8765)
   --wav <file>             command audio, 16 kHz mono 16-bit PCM WAV (default: 2 s 440 Hz tone)
+  --notes-wav <file>       audio streamed once after start_stream, then stop_requested
+                           (default: the command audio, repeated until --stop-after)
   --jpeg <file>            JPEG sent for each frame on capture_frames
   --chunk-ms <n>           audio chunk length (default 100)
   --realtime               pace audio chunks in real time
-  --stop-after <s>         send stop_requested after streaming for s seconds (default 5)
+  --stop-after <s>         send stop_requested after streaming for s seconds (default 5, without --notes-wav)
   --timeout <s>            give up after s seconds (default 60)
 
 Sends the WAV as a command, answers capture_frames and start_stream, exits 0 on idle.
 Through adb: adb forward tcp:8765 tcp:8765, then --url ws://127.0.0.1:8765`;
 
-const { values: args } = parseArgs({ options: { url: { type: "string", default: "ws://127.0.0.1:8765" }, wav: { type: "string" }, jpeg: { type: "string" }, "chunk-ms": { type: "string", default: "100" }, realtime: { type: "boolean", default: false }, "stop-after": { type: "string", default: "5" }, timeout: { type: "string", default: "60" }, help: { type: "boolean", short: "h", default: false } } });
+const { values: args } = parseArgs({ options: { url: { type: "string", default: "ws://127.0.0.1:8765" }, wav: { type: "string" }, "notes-wav": { type: "string" }, jpeg: { type: "string" }, "chunk-ms": { type: "string", default: "100" }, realtime: { type: "boolean", default: false }, "stop-after": { type: "string", default: "5" }, timeout: { type: "string", default: "60" }, help: { type: "boolean", short: "h", default: false } } });
 
 if (args.help) {
     console.log(usage);
@@ -55,6 +57,7 @@ const log = (message) => console.log(`[${new Date().toISOString().slice(11, 23)}
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
 const pcm = args.wav ? readWavPcm(args.wav) : tone(2000);
+const notesPcm = args["notes-wav"] ? readWavPcm(args["notes-wav"]) : null;
 const jpeg = args.jpeg ? readFileSync(args.jpeg) : null;
 const chunkBytes = Number(args["chunk-ms"]) * BYTES_PER_MS;
 const chunkMs = Number(args["chunk-ms"]);
@@ -91,6 +94,12 @@ const sendFrames = (count) => {
 
 const stream = async () => {
     streaming = true;
+    if (notesPcm) {
+        const chunks = await sendAudio(notesPcm, () => streaming);
+        log(`-> ${chunks} notes audio chunks, ${Math.round(notesPcm.length / BYTES_PER_MS)} ms`);
+        if (streaming) sendJson({ type: "stop_requested" });
+        return;
+    }
     const stopAt = Date.now() + Number(args["stop-after"]) * 1000;
     let stopSent = false;
     while (streaming) {

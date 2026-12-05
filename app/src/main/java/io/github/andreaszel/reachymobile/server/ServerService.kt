@@ -52,7 +52,7 @@ class ServerService : LifecycleService() {
     private fun startServer(port: Int) {
         val log: (String) -> Unit = { Log.i(TAG, it) }
         val router = KeywordRouter()
-        val handler = CommandHandler(CommandTranscriber(PcmRecognizer(this, log = log), router), CommandExecutor(router, McpHost.get(this)::client, log = log), CommandLog::add, log)
+        val handler = CommandHandler(CommandTranscriber(PcmRecognizer(this, log = log), router), CommandExecutor(router, McpHost.get(this)::client, log = log), McpHost.noteTaker(this), CommandLog::add, log)
         val robotServer = RobotServer(port, handler, log) { connected -> ServerStatus.update(ServerState.Running(port, connected)) }
         server = robotServer
         lifecycleScope.launch(Dispatchers.IO) {

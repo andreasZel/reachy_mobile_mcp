@@ -3,6 +3,10 @@ package io.github.andreaszel.reachymobile.mcp
 import io.github.andreaszel.reachymobile.music.MoodMusic
 import io.github.andreaszel.reachymobile.music.SongLists
 import io.github.andreaszel.reachymobile.music.SongPlayer
+import io.github.andreaszel.reachymobile.notes.NoteTaker
+import io.github.andreaszel.reachymobile.server.RobotLink
+import io.github.andreaszel.reachymobile.server.protocol.PhoneMessage
+import io.github.andreaszel.reachymobile.stt.SpeechToText
 import io.modelcontextprotocol.kotlin.sdk.types.CallToolResult
 import io.modelcontextprotocol.kotlin.sdk.types.TextContent
 import kotlinx.coroutines.runBlocking
@@ -10,10 +14,28 @@ import kotlinx.coroutines.withTimeout
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
+import org.junit.Rule
 import org.junit.Test
+import org.junit.rules.TemporaryFolder
 import kotlin.random.Random
+import kotlin.time.Duration
 
 class ReachyMcpServerTest {
+    @get:Rule
+    val folder = TemporaryFolder()
+
+    private val sent = mutableListOf<PhoneMessage>()
+    private val robot = object : RobotLink {
+        override suspend fun send(message: PhoneMessage) {
+            sent.add(message)
+        }
+
+        override suspend fun captureFrames(count: Int, timeout: Duration): List<ByteArray> = emptyList()
+    }
+    private val stt = object : SpeechToText {
+        override suspend fun transcribe(pcm: ByteArray, language: String): List<String> = if (language == "en-US") listOf("buy milk") else emptyList()
+    }
+    private val notes by lazy { NoteTaker(folder.root, stt) }
     private val played = mutableListOf<String>()
     private val player = object : SongPlayer {
         override suspend fun play(source: String) {
@@ -24,7 +46,7 @@ class ReachyMcpServerTest {
         }
     }
     private var lists = SongLists(positive = listOf("happy.mp3"), neutral = listOf("calm-1.mp3", "calm-2.mp3"))
-    private val host = McpHost(ReachyMcpServer.create(MoodMusic({ lists }, player, Random(1))))
+    private val host by lazy { McpHost(ReachyMcpServer.create(MoodMusic({ lists }, player, Random(1)), notes)) }
 
     @After
     fun tearDown() = runBlocking {
@@ -67,9 +89,26 @@ class ReachyMcpServerTest {
     }
 
     @Test
-    fun transcriptionToolsAreStubs() = run {
-        assertEquals(true, host.client().callTool(ReachyMcpServer.START_TRANSCRIPTION, emptyMap())?.isError)
-        assertEquals(true, host.client().callTool(ReachyMcpServer.STOP_TRANSCRIPTION, emptyMap())?.isError)
+    fun transcriptionToolsWriteANotesFile() = run {
+        notes.attach(robot)
+        val started = host.client().callTool(ReachyMcpServer.START_TRANSCRIPTION, mapOf(ReachyMcpServer.ARG_LANGUAGE to "en-US"))!!
+        assertEquals(false, started.isError ?: false)
+        assertTrue(started.text().startsWith("Notes started: notes-"))
+        notes.append(ByteArray(32_000))
+        val stopped = host.client().callTool(ReachyMcpServer.STOP_TRANSCRIPTION, emptyMap())!!
+        assertEquals(false, stopped.isError ?: false)
+        assertEquals(listOf(PhoneMessage.StartStream, PhoneMessage.StopStream, PhoneMessage.Idle), sent)
+        assertTrue(notes.files.value.single().file.readText().contains("buy milk"))
+    }
+
+    @Test
+    fun transcriptionToolErrorsComeBackAsIsError() = run {
+        val start = host.client().callTool(ReachyMcpServer.START_TRANSCRIPTION, emptyMap())!!
+        assertEquals(true, start.isError)
+        assertEquals("No robot connected", start.text())
+        val stop = host.client().callTool(ReachyMcpServer.STOP_TRANSCRIPTION, emptyMap())!!
+        assertEquals(true, stop.isError)
+        assertEquals("No notes session running", stop.text())
     }
 
     private suspend fun call(mood: String): CallToolResult = host.client().callTool(ReachyMcpServer.PLAY_MOOD_MUSIC, mapOf(ReachyMcpServer.ARG_MOOD to mood))!!

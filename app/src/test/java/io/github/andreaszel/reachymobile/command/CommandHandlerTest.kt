@@ -5,6 +5,7 @@ import io.github.andreaszel.reachymobile.mcp.ReachyMcpServer
 import io.github.andreaszel.reachymobile.music.MoodMusic
 import io.github.andreaszel.reachymobile.music.SongLists
 import io.github.andreaszel.reachymobile.music.SongPlayer
+import io.github.andreaszel.reachymobile.notes.NoteTaker
 import io.github.andreaszel.reachymobile.router.CommandExecutor
 import io.github.andreaszel.reachymobile.router.KeywordRouter
 import io.github.andreaszel.reachymobile.server.RobotLink
@@ -16,10 +17,16 @@ import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Rule
 import org.junit.Test
+import org.junit.rules.TemporaryFolder
 import kotlin.time.Duration
 
 class CommandHandlerTest {
+    @get:Rule
+    val folder = TemporaryFolder()
+
     private val played = mutableListOf<String>()
     private val sent = mutableListOf<PhoneMessage>()
     private val entries = mutableListOf<CommandEntry>()
@@ -42,8 +49,9 @@ class CommandHandlerTest {
     private val stt = object : SpeechToText {
         override suspend fun transcribe(pcm: ByteArray, language: String): List<String> = transcripts[language].orEmpty()
     }
-    private val host = McpHost(ReachyMcpServer.create(MoodMusic({ SongLists(neutral = listOf("calm.mp3")) }, player)))
-    private val handler = CommandHandler(CommandTranscriber(stt, KeywordRouter()), CommandExecutor(KeywordRouter(), host::client), entries::add)
+    private val notes by lazy { NoteTaker(folder.root, stt) }
+    private val host by lazy { McpHost(ReachyMcpServer.create(MoodMusic({ SongLists(neutral = listOf("calm.mp3")) }, player), notes)) }
+    private val handler by lazy { CommandHandler(CommandTranscriber(stt, KeywordRouter()), CommandExecutor(KeywordRouter(), host::client), notes, entries::add) }
 
     @After
     fun tearDown() = runBlocking {
@@ -75,9 +83,23 @@ class CommandHandlerTest {
     }
 
     @Test
-    fun stopRequestedStopsStreamThenIdle() = run {
+    fun greekNotesStreamIsSavedAsMarkdown() = run {
+        transcripts["el-GR"] = listOf("κράτα σημειώσεις")
+        handler.onCommand(robot, ByteArray(32_000))
+        assertEquals(listOf<PhoneMessage>(PhoneMessage.StartStream), sent)
+        transcripts["el-GR"] = listOf("αγόρασε γάλα")
+        handler.onStreamAudio(robot, ByteArray(32_000))
+        handler.onStreamAudio(robot, ByteArray(32_000))
         handler.onStopRequested(robot)
-        assertEquals(listOf(PhoneMessage.StopStream, PhoneMessage.Idle), sent)
+        assertEquals(listOf(PhoneMessage.StartStream, PhoneMessage.StopStream, PhoneMessage.Idle), sent)
+        val text = notes.files.value.single().file.readText()
+        assertTrue(text, text.endsWith("\n\nαγόρασε γάλα\n\n_2 s of audio, el-GR_\n"))
+    }
+
+    @Test
+    fun stopRequestedWithoutNotesSendsError() = run {
+        handler.onStopRequested(robot)
+        assertEquals(listOf<PhoneMessage>(PhoneMessage.Error("No notes session running")), sent)
     }
 
     private fun run(block: suspend () -> Unit) = runBlocking { withTimeout(10_000) { block() } }

@@ -6,17 +6,29 @@ import io.github.andreaszel.reachymobile.mood.Mood
 import io.github.andreaszel.reachymobile.music.MoodMusic
 import io.github.andreaszel.reachymobile.music.SongLists
 import io.github.andreaszel.reachymobile.music.SongPlayer
+import io.github.andreaszel.reachymobile.notes.NoteTaker
 import io.github.andreaszel.reachymobile.server.RobotLink
 import io.github.andreaszel.reachymobile.server.protocol.PhoneMessage
+import io.github.andreaszel.reachymobile.stt.SpeechToText
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
+import org.junit.Rule
 import org.junit.Test
+import org.junit.rules.TemporaryFolder
 import kotlin.time.Duration
 
 class CommandExecutorTest {
+    @get:Rule
+    val folder = TemporaryFolder()
+
+    private val heardLanguages = mutableListOf<String>()
+    private val stt = object : SpeechToText {
+        override suspend fun transcribe(pcm: ByteArray, language: String): List<String> = listOf("buy milk").also { heardLanguages.add(language) }
+    }
+    private val notes by lazy { NoteTaker(folder.root, stt) }
     private val played = mutableListOf<String>()
     private val player = object : SongPlayer {
         override suspend fun play(source: String) {
@@ -34,8 +46,8 @@ class CommandExecutorTest {
 
         override suspend fun captureFrames(count: Int, timeout: Duration): List<ByteArray> = emptyList()
     }
-    private val host = McpHost(ReachyMcpServer.create(MoodMusic({ SongLists(positive = listOf("happy.mp3"), neutral = listOf("calm.mp3")) }, player)))
-    private val executor = CommandExecutor(KeywordRouter(), host::client)
+    private val host by lazy { McpHost(ReachyMcpServer.create(MoodMusic({ SongLists(positive = listOf("happy.mp3"), neutral = listOf("calm.mp3")) }, player), notes)) }
+    private val executor by lazy { CommandExecutor(KeywordRouter(), host::client) }
 
     @After
     fun tearDown() = runBlocking {
@@ -63,11 +75,27 @@ class CommandExecutorTest {
     }
 
     @Test
-    fun notesCommandCallsStartTranscription() = run {
-        executor.run(robot, "take notes")
-        // Stub until #10, so the tool error reaches the robot
-        assertEquals(listOf<PhoneMessage>(PhoneMessage.Error("Not implemented yet")), sent)
+    fun notesCommandStartsStreamingThenStopIdles() = run {
+        notes.attach(robot)
+        executor.run(robot, "take notes", "en-US")
+        assertEquals(listOf<PhoneMessage>(PhoneMessage.StartStream), sent)
+        notes.append(ByteArray(3_200))
+        executor.stopNotes(robot)
+        assertEquals(listOf(PhoneMessage.StartStream, PhoneMessage.StopStream, PhoneMessage.Idle), sent)
+        assertEquals(listOf("en-US"), heardLanguages)
         assertTrue(played.isEmpty())
+    }
+
+    @Test
+    fun notesWithoutRobotSendsError() = run {
+        executor.run(robot, "κράτα σημειώσεις")
+        assertEquals(listOf<PhoneMessage>(PhoneMessage.Error("No robot connected")), sent)
+    }
+
+    @Test
+    fun stopWithoutNotesSendsError() = run {
+        executor.stopNotes(robot)
+        assertEquals(listOf<PhoneMessage>(PhoneMessage.Error("No notes session running")), sent)
     }
 
     @Test
