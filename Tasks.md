@@ -41,12 +41,16 @@ Issue #2 · `feat/2-android-skeleton` · **done**
 Notes: package `io.github.andreaszel.reachymobile`. `ServerService` is a `connectedDevice` foreground service that only publishes `ServerStatus` for now; #6 adds the socket. Port is in `AppSettings` (SharedPreferences, default 8765). Signing reads env vars first, then `.env`; if the keystore file is missing the release APK is unsigned. Build: `.\gradlew.bat assembleDebug`, install: `adb install -r app\build\outputs\apk\debug\app-debug.apk`.
 
 ### 3. Spike: SpeechRecognizer with EXTRA_AUDIO_SOURCE
-Issue #3 · `feat/3-stt-audio-source-spike` · **todo** · needs #2
+Issue #3 · `feat/3-stt-audio-source-spike` · **in progress** · needs #2
 - [ ] Greek WAV via `EXTRA_AUDIO_SOURCE` pipe on the target phone
 - [ ] Required extras (encoding, rate, channels)
 - [ ] On-device vs online recognizer
 - [ ] English check
 - [ ] Result in Decisions
+- [x] Docs checked: defaults PCM 16-bit / 1 ch / 16 kHz, `RECORD_AUDIO` required, main thread only, `<queries>` for `RecognitionService`
+- [x] Test harness: "Speech test" screen
+
+Notes: harness is `stt/AudioSourceRecognizer` + `ui/SpeechTestScreen`. Pick a WAV, choose language, toggle on-device / prefer offline / format extras / real-time pacing / trailing silence / segmented, then Transcribe; "Check support" logs installed/supported/online languages, "Download model" calls `triggerModelDownload`. Everything is also logged to Logcat tag `SttSpike` (`adb logcat -s SttSpike`). Make a test WAV: `ffmpeg -i in.m4a -ar 16000 -ac 1 -sample_fmt s16 greek.wav`, push it: `adb push greek.wav /sdcard/Download/`. Blocked on the target phone for the remaining items.
 
 ### 4. Spike: long transcription
 Issue #4 · `feat/4-long-transcription-spike` · **todo** · needs #3

@@ -33,7 +33,7 @@ import io.github.andreaszel.reachymobile.server.ServerStatus
 import io.github.andreaszel.reachymobile.settings.AppSettings
 
 @Composable
-fun MainScreen() {
+fun MainScreen(onOpenSpeechTest: () -> Unit) {
     val context = LocalContext.current
     val settings = remember { AppSettings.get(context) }
     val port by settings.port.collectAsStateWithLifecycle()
@@ -64,6 +64,10 @@ fun MainScreen() {
 
             Button(onClick = { if (running) ServerService.stop(context) else ServerService.start(context) }, enabled = running || portInput == port.toString(), modifier = Modifier.fillMaxWidth()) {
                 Text(if (running) "Stop server" else "Start server")
+            }
+
+            OutlinedButton(onClick = onOpenSpeechTest, modifier = Modifier.fillMaxWidth()) {
+                Text("Speech test")
             }
         }
     }

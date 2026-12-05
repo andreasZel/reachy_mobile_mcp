@@ -7,7 +7,12 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import io.github.andreaszel.reachymobile.ui.MainScreen
+import io.github.andreaszel.reachymobile.ui.SpeechTestScreen
 import io.github.andreaszel.reachymobile.ui.theme.ReachyTheme
 
 class MainActivity : ComponentActivity() {
@@ -21,7 +26,8 @@ class MainActivity : ComponentActivity() {
         }
         setContent {
             ReachyTheme {
-                MainScreen()
+                var speechTest by rememberSaveable { mutableStateOf(false) }
+                if (speechTest) SpeechTestScreen(onBack = { speechTest = false }) else MainScreen(onOpenSpeechTest = { speechTest = true })
             }
         }
     }
