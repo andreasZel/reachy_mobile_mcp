@@ -28,3 +28,7 @@ spikes/laya/*.log
 # Face photos (mood dataset), never committed
 training/data/
 /dataset/
+
+# Mood model weights and training runs
+training/models/
+training/runs/

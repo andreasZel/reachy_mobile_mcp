@@ -3,7 +3,7 @@
 Project brief, protocol and flows: `HANDOFF.md`. Each task = one GitHub issue (same number) = one branch.
 
 ## Next task
-**#11 Mood dataset capture** on `feat/11-mood-dataset-capture` (branched from `feat/10-notes-tools`): code and JVM tests done; capturing real sessions needs the phone and robot. Next code-only task: #12 can start its scripts once there is data. #10, #7 and #9 wait for their fake-robot checks; #5, #6, #8 and #3 still need the phone.
+**#12 Mood model training** on `feat/12-mood-training` (branched from `feat/11-mood-dataset-capture`): scripts done and smoke-tested on synthetic data; real before/after numbers need #11 captures (phone and robot). #11 still needs real sessions captured. #10, #7 and #9 wait for their fake-robot checks; #5, #6, #8 and #3 still need the phone.
 
 ## How to work
 - `git checkout master && git pull`, then `git checkout -b feat/<issue>-<slug>`
@@ -23,6 +23,7 @@ Status: `todo` · `in progress` · `done` · `blocked` · `dropped`
 | 2026-12-05 | `scripts/fake_robot.mjs` is plain Node 22 (built-in `WebSocket`), no Python or npm dependencies |
 | 2026-12-05 | Build stack pinned to locally cached, compatible versions: Gradle 8.13, AGP 8.13.1, Kotlin 2.2.20, Compose BOM 2025.10.00, compile/target SDK 36. AGP 9.x / Kotlin 2.5 exist; upgrading is a separate change (AGP 9 has built-in Kotlin support) |
 | 2026-12-05 | MCP Kotlin SDK 0.10.0 (`kotlin-sdk-client` + `kotlin-sdk-server`): newest release built with Kotlin 2.2 / Ktor 3.2; 0.11+ needs Kotlin 2.3. Playback with `MediaPlayer`, no ExoPlayer dependency |
+| 2026-12-06 | Mood model: HSEmotion B0 (`tf_efficientnet_b0`, Apache-2.0) fine-tuned to 3 moods, exported as ONNX for `onnxruntime-android` (one runtime with Laya, no TFLite). Face crop with MediaPipe BlazeFace short range on PC and phone (`tasks-vision`) so crops match |
 
 ## Tasks
 
@@ -146,14 +147,19 @@ Issue #11 · `feat/11-mood-dataset-capture` · **in progress** · needs #6
 Notes: "Dataset capture mode" switch on the main screen shows `ui/DatasetCaptureCard`: session id (default `<date>_day`, edit the tag for lighting/place, normalized to `[a-z0-9_-]`), frames per capture (1–30, default 10), one button per mood label. A button calls `ServerStatus.robot` (`IdleFrameSource`, published by `RobotServer` while a robot is connected) -> `RobotConnection.captureWhileIdle`: fails with `Robot is busy` unless the session is `Idle`, sends `capture_frames {count}`, waits for `frames_done` (20 s), then always sends `idle` (also on timeout). So the robot must answer `capture_frames` while idle, not only during a music command; no new message types. `dataset/DatasetStore` drops frames that are not JPEG (`FF D8 FF`), saves `dataset/<session>/<mood>/<session>_<mood>_<yyyyMMdd-HHmmss>[-N]_<NN>.jpg` in the app's external files dir and appends `file,session,label,captured_at` rows to `dataset/captures.csv`; the card lists counts per session. Training (#12) splits by the session folder. Pull: `node scripts/pull_dataset.mjs` (`adb pull` to `training/data/dataset`, prints counts); `training/data/` and a root `/dataset/` are git-ignored. Without the robot: `adb forward tcp:8765 tcp:8765`, `node scripts/fake_robot.mjs --frames-only --jpeg face.jpg --timeout 600` keeps a fake robot connected that answers captures. Logcat tag `Dataset`. Tests: `DatasetStoreTest`, capture-while-idle cases in `RobotServerTest` (frames then `idle`, busy robot refused, timeout still sends `idle`).
 
 ### 12. Mood model training
-Issue #12 · `feat/12-mood-training` · **todo** · needs #11
-- [ ] Face detection and crop
-- [ ] Session-based split
-- [ ] Baseline evaluation
-- [ ] Explicit fine-tune loop, last layers
-- [ ] Per-class F1 + confusion matrix, before vs after
-- [ ] Export for Android (ONNX or TFLite)
-- [ ] `requirements.txt` + README
+Issue #12 · `feat/12-mood-training` · **in progress** · needs #11 (branched from `feat/11-mood-dataset-capture`)
+- [x] Docs checked: HSEmotion (Apache-2.0, `.pt` is a pickled module, ONNX release used instead), MediaPipe Face Detector Tasks API
+- [x] Face detection and crop
+- [x] Session-based split
+- [x] Baseline evaluation
+- [x] Explicit fine-tune loop, last layers
+- [x] Per-class F1 + confusion matrix, before vs after
+- [x] Export for Android (ONNX)
+- [x] `requirements.txt` + README
+- [ ] Train on real captured sessions and record before/after numbers (needs #11 captures)
+- [ ] PR
+
+Notes: `training/` (own `.venv`, see `training/README.md`). Model: HSEmotion `enet_b0_8_best_afew` (timm `tf_efficientnet_b0`, 8 AffectNet classes). Its `.pt` release is a pickled module (code runs on load), so `common.convert_hsemotion` rebuilds it from the ONNX release: 81 ONNX convs map 1:1 onto timm convs, folded BatchNorm becomes an identity BN carrying the bias; matches onnxruntime to 1.7e-6, saved as a plain state dict loaded with `weights_only=True`. Baseline sums AffectNet probabilities into moods (happiness -> positive; neutral, surprise -> neutral; the other 5 -> negative). `crop_faces.py`: MediaPipe BlazeFace short range, best face with score >= 0.5, square side `max(w, h) * 1.2` centered, clipped, resized to 224; #13 must crop the same way on the phone. `train.py`: split by session folder (default last = test, previous = val, rest = train, needs 3+ sessions), 3-class head warm-started from the mean of each mood's AffectNet rows, `conv_head` + head + last `--unfreeze` stages trained, BN frozen, AdamW, class-weighted CE with label smoothing, augmentation, early stop on val macro-F1; grid over `--lrs` (default `3e-4,1e-4`; 1e-3 oscillates because HSEmotion's logits are around +-30) x `--unfreeze` (default `0,1,2`); writes `runs/<time>/report.md` (per-class F1 + confusion matrix, before vs after, test and val), `metrics.json`, `mood_b0.pt`. `export_onnx.py`: opset 17, softmax in graph, `input` `[N,3,224,224]` RGB ImageNet-normalized -> `probs` `[N,3]`, 16 MB, checked against torch, writes a `mood_b0.json` spec. Smoke-tested end to end on synthetic sessions (one public-domain face, arbitrary labels), so no real numbers yet. `training/data/`, `models/`, `runs/` are git-ignored.
 
 ### 13. Mood integration
 Issue #13 · `feat/13-mood-integration` · **todo** · needs #9, #12
