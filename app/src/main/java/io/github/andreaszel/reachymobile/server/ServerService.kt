@@ -13,7 +13,14 @@ import androidx.lifecycle.LifecycleService
 import androidx.lifecycle.lifecycleScope
 import io.github.andreaszel.reachymobile.MainActivity
 import io.github.andreaszel.reachymobile.R
+import io.github.andreaszel.reachymobile.command.CommandHandler
+import io.github.andreaszel.reachymobile.command.CommandLog
+import io.github.andreaszel.reachymobile.mcp.McpHost
+import io.github.andreaszel.reachymobile.router.CommandExecutor
+import io.github.andreaszel.reachymobile.router.KeywordRouter
 import io.github.andreaszel.reachymobile.settings.AppSettings
+import io.github.andreaszel.reachymobile.stt.CommandTranscriber
+import io.github.andreaszel.reachymobile.stt.PcmRecognizer
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -44,7 +51,9 @@ class ServerService : LifecycleService() {
 
     private fun startServer(port: Int) {
         val log: (String) -> Unit = { Log.i(TAG, it) }
-        val robotServer = RobotServer(port, LoggingRobotHandler(log), log) { connected -> ServerStatus.update(ServerState.Running(port, connected)) }
+        val router = KeywordRouter()
+        val handler = CommandHandler(CommandTranscriber(PcmRecognizer(this, log = log), router), CommandExecutor(router, McpHost.get(this)::client, log = log), CommandLog::add, log)
+        val robotServer = RobotServer(port, handler, log) { connected -> ServerStatus.update(ServerState.Running(port, connected)) }
         server = robotServer
         lifecycleScope.launch(Dispatchers.IO) {
             try {

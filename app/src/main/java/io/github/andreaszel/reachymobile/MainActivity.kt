@@ -16,14 +16,14 @@ import io.github.andreaszel.reachymobile.ui.SpeechTestScreen
 import io.github.andreaszel.reachymobile.ui.theme.ReachyTheme
 
 class MainActivity : ComponentActivity() {
-    private val notificationPermission = registerForActivityResult(ActivityResultContracts.RequestPermission()) {}
+    private val permissions = registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {}
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
-        if (checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
-            notificationPermission.launch(Manifest.permission.POST_NOTIFICATIONS)
-        }
+        // RECORD_AUDIO is required by SpeechRecognizer even with EXTRA_AUDIO_SOURCE
+        val missing = listOf(Manifest.permission.POST_NOTIFICATIONS, Manifest.permission.RECORD_AUDIO).filter { checkSelfPermission(it) != PackageManager.PERMISSION_GRANTED }
+        if (missing.isNotEmpty()) permissions.launch(missing.toTypedArray())
         setContent {
             ReachyTheme {
                 var speechTest by rememberSaveable { mutableStateOf(false) }

@@ -76,6 +76,8 @@ fun MainScreen(onOpenSpeechTest: () -> Unit) {
                 Text("Speech test")
             }
 
+            CommandLogCard()
+
             MusicTestCard()
         }
     }

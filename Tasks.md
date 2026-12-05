@@ -3,7 +3,7 @@
 Project brief, protocol and flows: `HANDOFF.md`. Each task = one GitHub issue (same number) = one branch.
 
 ## Next task
-**#9 Keyword router** on `feat/9-keyword-router` (branched from `feat/5-laya-spike`): router, executor and tests done; the fake-robot check waits for #7 (STT), which waits for #3 on the phone. #5 continues on the phone (load the int8 ONNX with ONNX Runtime Android). #8 and #6 need the phone run and their PRs; #3 still waits for the phone
+**#7 Command transcription** on `feat/7-command-transcription` (branched from `feat/9-keyword-router`): code and JVM tests done; the fake-robot Greek/English WAV check needs the phone, and the recognizer config may change with #3. #9 waits for #7's fake-robot check; #5, #6, #8 and #3 still need the phone
 
 ## How to work
 - `git checkout master && git pull`, then `git checkout -b feat/<issue>-<slug>`
@@ -91,11 +91,15 @@ Issue #6 · `feat/6-websocket-server` · **in progress** · needs #2
 Notes: `server/RobotServer` (Ktor CIO, path `/`, single robot, a second one is closed with 1013) -> `RobotConnection` (socket loop, implements `RobotLink`) -> `RobotSession` (pure state machine: what a binary frame means, which messages are valid now) -> `RobotHandler`. Handler events run one at a time off the read loop, so a handler can `await robot.captureFrames(count, timeout)` while frames arrive. A handler exception sends `error`. `LoggingRobotHandler` is the placeholder: logs the command audio length and replies `idle`; #7 replaces it. Command audio is capped at 60 s. Protocol types: `server/protocol/`. Logcat tag `RobotServer`; bind failures show in the UI (`ServerState.Failed`). Tests: `.\gradlew.bat testDebugUnitTest` (session, JSON shapes, and a real server on the JVM with a Ktor client). Fake robot: `node scripts/fake_robot.mjs --help`; through adb run `adb forward tcp:8765 tcp:8765` first. Verified against the JVM server: command -> `idle`; command -> `capture_frames` -> 3 JPEGs -> `start_stream` -> `stop_requested` -> `stop_stream` + `idle`.
 
 ### 7. Command transcription
-Issue #7 · `feat/7-command-transcription` · **todo** · needs #3, #6
-- [ ] Buffer PCM between `command_start`/`command_end`
-- [ ] Recognize Greek and English
-- [ ] Timeout/empty -> `error`
-- [ ] Transcript in UI
+Issue #7 · `feat/7-command-transcription` · **in progress** · needs #3, #6 (branched from `feat/9-keyword-router`)
+- [x] Buffer PCM between `command_start`/`command_end` (already in `RobotSession` from #6)
+- [x] Recognize Greek and English (code + JVM tests; recognizer config still to confirm in #3)
+- [x] Timeout/empty -> `error`
+- [x] Transcript in UI
+- [ ] Fake robot Greek and English WAV on the target phone (no device)
+- [ ] PR
+
+Notes: `stt/SpeechToText` (`transcribe(pcm, language)` -> alternatives, empty when nothing heard) is implemented by `stt/PcmRecognizer`: a fresh `SpeechRecognizer` per call on the main thread, PCM written to an `EXTRA_AUDIO_SOURCE` pipe in 100 ms chunks (real-time paced) plus 1.5 s trailing silence for the endpointer, format extras 16-bit / 1 ch / 16 kHz, on-device recognizer when available, else the default one; `NO_MATCH` / `SPEECH_TIMEOUT` count as empty, other errors throw `SttException`. These defaults copy the spike's; change them once #3 settles on-device vs online and pacing. `stt/CommandTranscriber` tries `el-GR` then `en-US` with a timeout of audio length + 10 s each, returns the first alternative the router understands (so English costs a second recognition), else the first transcript (the executor then sends `Unknown command`), else `error` listing each language's failure. `command/CommandHandler` replaces `LoggingRobotHandler` (moved to test sources) in `ServerService`: transcribe -> `CommandExecutor` (#9) -> tool; it also handles `stop_requested` as before until #10. Each command goes to `command/CommandLog`, shown by `ui/CommandLogCard` on the main screen (transcript, language, route, audio length, time taken). `MainActivity` now also asks for `RECORD_AUDIO`, which the recognizer needs. Tests: `CommandTranscriberTest` (language order, alternatives, timeout, errors), `CommandHandlerTest` (fake STT, real in-process MCP server). Phone check: start the server, `adb forward tcp:8765 tcp:8765`, `node scripts/fake_robot.mjs --wav greek.wav --realtime`, then the same with an English WAV; the card shows the text, Logcat tag `RobotServer` shows the route.
 
 ### 8. MCP server, song lists and playback
 Issue #8 · `feat/8-mcp-server-music` · **in progress** · needs #2 (branched from `feat/6-websocket-server`)
