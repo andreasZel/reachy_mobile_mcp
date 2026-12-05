@@ -3,7 +3,7 @@
 Project brief, protocol and flows: `HANDOFF.md`. Each task = one GitHub issue (same number) = one branch.
 
 ## Next task
-**#5 Laya spike** on `feat/5-laya-spike` (branched from `feat/8-mcp-server-music`): PC baseline and ONNX int8 export done (`spikes/laya/`), next is loading it on the phone with ONNX Runtime Android (needs the device). #8 and #6 need the phone run and their PRs; #3 still waits for the phone
+**#9 Keyword router** on `feat/9-keyword-router` (branched from `feat/5-laya-spike`): router, executor and tests done; the fake-robot check waits for #7 (STT), which waits for #3 on the phone. #5 continues on the phone (load the int8 ONNX with ONNX Runtime Android). #8 and #6 need the phone run and their PRs; #3 still waits for the phone
 
 ## How to work
 - `git checkout master && git pull`, then `git checkout -b feat/<issue>-<slug>`
@@ -109,11 +109,15 @@ Issue #8 · `feat/8-mcp-server-music` · **in progress** · needs #2 (branched f
 Notes: `mcp/ReachyMcpServer` registers the tools on an SDK `Server`; `mcp/McpHost` owns it plus one in-process `Client` (`client()` connects lazily), `McpHost.get(context)` is the app-wide instance the router (#9) will use. `mcp/InProcessTransport.linkedPair()` is our own channel transport on `AbstractClientTransport` (the SDK's `ChannelTransport` is in the experimental testing artifact). Tool errors come back as `CallToolResult(isError = true)`: unknown mood, empty list, playback failure; `start_transcription` / `stop_transcription` always return `isError` until #10. Song lists: `songs.json` in the app's external files dir (`/sdcard/Android/data/io.github.andreaszel.reachymobile/files/`), created empty on first use, keys `positive` / `neutral` / `negative`, each a list of file paths (relative to that folder or absolute) or URLs; it is re-read on every call. `music/MediaSongPlayer` uses `MediaPlayer`, one song at a time. Try it: `adb push song.mp3 /sdcard/Android/data/io.github.andreaszel.reachymobile/files/music/`, edit `songs.json` to `{"positive": ["music/song.mp3"]}` and push it, then the "Music test" card on the main screen calls `play_mood_music` through the MCP client. Tests: `ReachyMcpServerTest` (client -> server over the in-process transport with a fake player), `SongListFileTest`.
 
 ### 9. Keyword router (MCP client)
-Issue #9 · `feat/9-keyword-router` · **todo** · needs #7, #8
-- [ ] `Router` interface
-- [ ] Accent-insensitive Greek/English matching
-- [ ] Music and notes intents, unknown -> `error`
-- [ ] Unit tests
+Issue #9 · `feat/9-keyword-router` · **in progress** · needs #7, #8 (branched from `feat/5-laya-spike`)
+- [x] `Router` interface
+- [x] Accent-insensitive Greek/English matching
+- [x] Music and notes intents, unknown -> `error`
+- [x] Unit tests
+- [ ] Fake robot WAV -> tool (needs #7 to turn audio into text)
+- [ ] PR
+
+Notes: `router/Router` (`suspend route(text): Route`, `PLAY_MUSIC` / `START_NOTES` / `UNKNOWN`) so `LayaRouter` (#14) drops in. `KeywordRouter`: `TextNormalizer` lowercases, strips accents and diaeresis (NFD, drop marks), maps `ς` to `σ` and splits on non-letters; a word matches a stem it starts with (`τραγουδ`, `μουσικ`, `σημειω`, `καταγρ`/`κατεγρ`, `song`, `note`, `writ`, ...), the route with most matched words wins, a tie ("write a song") or no match is `UNKNOWN`. Scores 56/56 on `spikes/laya/commands.csv` (the set Laya got 0.86 el / 0.79 en on; the test reads that file, so new phrases there are checked too); it is a small hand-written set, so expect misses on real speech. `router/CommandExecutor` is the MCP client side: `run(robot, text)` routes, then `UNKNOWN` -> `error`, music -> mood source (defaults to `neutral` until #13) -> `play_mood_music` -> `idle`, notes -> `start_transcription` (which sends `start_stream` itself in #10, so no `idle`); a tool `isError` or exception becomes `error` with its text. Not wired into `RobotHandler` yet: #7 adds STT and calls `CommandExecutor(KeywordRouter(), McpHost.get(context)::client)` with the transcript. Tests: `KeywordRouterTest`, `CommandExecutorTest` (real in-process MCP server, fake player and robot).
 
 ### 10. Notes tools
 Issue #10 · `feat/10-notes-tools` · **todo** · needs #9
