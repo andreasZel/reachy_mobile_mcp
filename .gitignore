@@ -17,3 +17,8 @@ captures/
 .idea/
 *.iml
 .DS_Store
+
+# Python spikes
+.venv/
+__pycache__/
+spikes/laya/results.json

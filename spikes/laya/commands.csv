@@ -1,0 +1,57 @@
+lang,text,tool
+el,πρότεινέ μου ένα τραγούδι,play_mood_music
+el,παίξε μουσική,play_mood_music
+el,βάλε κάτι να ακούσω,play_mood_music
+el,θέλω να ακούσω ένα τραγούδι,play_mood_music
+el,βάλε μουσική ανάλογα με τη διάθεσή μου,play_mood_music
+el,παίξε ένα κομμάτι,play_mood_music
+el,προτεινε μου ενα τραγουδι,play_mood_music
+el,έχεις κανένα τραγούδι για μένα;,play_mood_music
+el,βάλε λίγη μουσική,play_mood_music
+el,τραγούδι,play_mood_music
+el,κράτα σημειώσεις,start_transcription
+el,γράψε αυτά που λέω,start_transcription
+el,ξεκίνα σημειώσεις,start_transcription
+el,θέλω να κρατήσω σημειώσεις,start_transcription
+el,κατέγραψε τι λέω,start_transcription
+el,σημείωσε αυτό,start_transcription
+el,κρατα σημειωσεις,start_transcription
+el,ξεκίνα την καταγραφή,start_transcription
+el,γράψε σημειώσεις για τη διάλεξη,start_transcription
+el,σημειώσεις,start_transcription
+el,τι ώρα είναι;,none
+el,πώς είναι ο καιρός σήμερα;,none
+el,άναψε τα φώτα,none
+el,πες μου ένα ανέκδοτο,none
+el,πόσο κάνει δύο και δύο;,none
+el,καλημέρα,none
+el,βάλε ξυπνητήρι για τις επτά,none
+el,στείλε μήνυμα στη μαμά,none
+en,suggest a song,play_mood_music
+en,play some music,play_mood_music
+en,put on something to listen to,play_mood_music
+en,I want to hear a song,play_mood_music
+en,play music that fits my mood,play_mood_music
+en,play a track,play_mood_music
+en,do you have a song for me?,play_mood_music
+en,music please,play_mood_music
+en,cheer me up with a tune,play_mood_music
+en,song,play_mood_music
+en,take notes,start_transcription
+en,write down what I say,start_transcription
+en,start taking notes,start_transcription
+en,I want to keep notes,start_transcription
+en,transcribe what I'm saying,start_transcription
+en,note this down,start_transcription
+en,start recording my notes,start_transcription
+en,take notes for the lecture,start_transcription
+en,dictation,start_transcription
+en,notes,start_transcription
+en,what time is it?,none
+en,how is the weather today?,none
+en,turn on the lights,none
+en,tell me a joke,none
+en,what is two plus two?,none
+en,good morning,none
+en,set an alarm for seven,none
+en,send a message to mom,none
