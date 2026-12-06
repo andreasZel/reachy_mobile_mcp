@@ -3,7 +3,7 @@
 Project brief, protocol and flows: `HANDOFF.md`. Each task = one GitHub issue (same number) = one branch.
 
 ## Next task
-**#12 Mood model training** on `feat/12-mood-training` (branched from `feat/11-mood-dataset-capture`): scripts done and smoke-tested on synthetic data; real before/after numbers need #11 captures (phone and robot). #11 still needs real sessions captured. #10, #7 and #9 wait for their fake-robot checks; #5, #6, #8 and #3 still need the phone.
+**#4 Spike: long transcription** on `feat/4-long-transcription-spike` (branched from `feat/12-mood-training`): harness for segmented vs restart-with-buffering; measurements need the phone. #12 waits for real #11 captures for its before/after numbers. #11 still needs real sessions captured. #10, #7 and #9 wait for their fake-robot checks; #5, #6, #8 and #3 still need the phone.
 
 ## How to work
 - `git checkout master && git pull`, then `git checkout -b feat/<issue>-<slug>`
@@ -57,11 +57,15 @@ Issue #3 · `feat/3-stt-audio-source-spike` · **in progress** · needs #2
 Notes: harness is `stt/AudioSourceRecognizer` + `ui/SpeechTestScreen`. Pick a WAV, choose language, toggle on-device / prefer offline / format extras / real-time pacing / trailing silence / segmented, then Transcribe; "Check support" logs installed/supported/online languages, "Download model" calls `triggerModelDownload`. Everything is also logged to Logcat tag `SttSpike` (`adb logcat -s SttSpike`). Make a test WAV: `ffmpeg -i in.m4a -ar 16000 -ac 1 -sample_fmt s16 greek.wav`, push it: `adb push greek.wav /sdcard/Download/`. Blocked on the target phone for the remaining items.
 
 ### 4. Spike: long transcription
-Issue #4 · `feat/4-long-transcription-spike` · **todo** · needs #3
-- [ ] Segmented session with audio source
-- [ ] Restart with buffering
+Issue #4 · `feat/4-long-transcription-spike` · **in progress** · needs #3 (branched from `feat/12-mood-training`)
+- [x] Docs checked: `EXTRA_SEGMENTED_SESSION` is a String naming the mode; with `EXTRA_AUDIO_SOURCE` the session ends "when and only when the audio is closed", results via `onSegmentResults`, end via `onEndOfSegmentedSession`, "may have no effect" on some recognizers. Word timing (`EXTRA_REQUEST_WORD_TIMING`, `RECOGNITION_PARTS`, ms from session start) is API 34+
+- [x] Test harness: "Long transcription test" screen
+- [ ] Segmented session with audio source (on the target phone)
+- [ ] Restart with buffering (on the target phone)
 - [ ] Measure gaps over 5+ minutes
 - [ ] Approach in Decisions
+
+Notes: `stt/LongTranscriptionSpike` streams a WAV at real-time pace like the robot (a producer thread advances a `produced` position in 100 ms chunks) and keeps a recognizer on it. Modes: Segmented (one session, `EXTRA_SEGMENTED_SESSION = EXTRA_AUDIO_SOURCE`, pipe closed after the stream + 1.5 s silence; an `onResults` here is logged as "segmented not supported"), Restart, live (new recognizer after each result, starting at the live position: the naive baseline, audio during the restart is lost), Restart, buffered (next session resumes from the position written when `onEndOfSpeech` fired, minus an overlap of 0/500/1000/2000 ms, since up to ~2 s can sit unread in the pipe; the backlog is written at 1x, 2x or max catch-up speed). `NO_MATCH` / `SPEECH_TIMEOUT` restart at once, other errors retry after 250 ms, 6 in a row stop the run. Each session records start, end of speech, end, covered-to and ready latency (wall ms from the previous end to `onReadyForSpeech`). The report (`stt/LongSpikeReport`) lists sessions, uncovered audio (`AudioSpan.uncovered`), the transcript with stream times (from word timing on Android 14+, else arrival position, marked `~`) and, with a reference text, WER plus the longest runs of missed reference words (`WordAlignment`, tokens via `TextNormalizer`), which is where restart gaps show. Reports go to `spike/long-<mode>-<time>.md` in the app's external files dir; Logcat tag `LongSttSpike`. Make a 5+ min WAV: `ffmpeg -f concat -safe 0 -i list.txt -ar 16000 -ac 1 -sample_fmt s16 long.wav` (list.txt: `file 'a.m4a'` lines), write what is said to `long.txt` (UTF-8), `adb push long.wav long.txt /sdcard/Download/`, run each mode, then `adb pull /sdcard/Android/data/io.github.andreaszel.reachymobile/files/spike/`. Tests: `LongSpikeMetricsTest`.
 
 ### 5. Spike: Laya model on Android
 Issue #5 · `feat/5-laya-spike` · **in progress** · needs #2

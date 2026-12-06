@@ -36,7 +36,7 @@ import io.github.andreaszel.reachymobile.settings.AppSettings
 import io.github.andreaszel.reachymobile.ui.components.SwitchRow
 
 @Composable
-fun MainScreen(onOpenSpeechTest: () -> Unit) {
+fun MainScreen(onOpenSpeechTest: () -> Unit, onOpenLongTranscription: () -> Unit) {
     val context = LocalContext.current
     val settings = remember { AppSettings.get(context) }
     val port by settings.port.collectAsStateWithLifecycle()
@@ -76,6 +76,10 @@ fun MainScreen(onOpenSpeechTest: () -> Unit) {
 
             OutlinedButton(onClick = onOpenSpeechTest, modifier = Modifier.fillMaxWidth()) {
                 Text("Speech test")
+            }
+
+            OutlinedButton(onClick = onOpenLongTranscription, modifier = Modifier.fillMaxWidth()) {
+                Text("Long transcription test")
             }
 
             CommandLogCard()

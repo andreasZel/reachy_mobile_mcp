@@ -11,7 +11,9 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import io.github.andreaszel.reachymobile.ui.LongTranscriptionScreen
 import io.github.andreaszel.reachymobile.ui.MainScreen
+import io.github.andreaszel.reachymobile.ui.Screen
 import io.github.andreaszel.reachymobile.ui.SpeechTestScreen
 import io.github.andreaszel.reachymobile.ui.theme.ReachyTheme
 
@@ -26,8 +28,12 @@ class MainActivity : ComponentActivity() {
         if (missing.isNotEmpty()) permissions.launch(missing.toTypedArray())
         setContent {
             ReachyTheme {
-                var speechTest by rememberSaveable { mutableStateOf(false) }
-                if (speechTest) SpeechTestScreen(onBack = { speechTest = false }) else MainScreen(onOpenSpeechTest = { speechTest = true })
+                var screen by rememberSaveable { mutableStateOf(Screen.MAIN) }
+                when (screen) {
+                    Screen.MAIN -> MainScreen(onOpenSpeechTest = { screen = Screen.SPEECH_TEST }, onOpenLongTranscription = { screen = Screen.LONG_TRANSCRIPTION })
+                    Screen.SPEECH_TEST -> SpeechTestScreen(onBack = { screen = Screen.MAIN })
+                    Screen.LONG_TRANSCRIPTION -> LongTranscriptionScreen(onBack = { screen = Screen.MAIN })
+                }
             }
         }
     }
