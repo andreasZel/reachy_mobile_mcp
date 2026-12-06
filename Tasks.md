@@ -3,7 +3,7 @@
 Project brief, protocol and flows: `HANDOFF.md`. Each task = one GitHub issue (same number) = one branch.
 
 ## Next task
-**#13 Mood integration** on `feat/13-mood-integration` (branched from `feat/4-long-transcription-spike`): code and JVM tests done; needs a trained `mood_b0.onnx` (#12, which needs #11 captures) and the phone for the end-to-end check. Next code task without the phone: #15 streaming transcription needs #4's measurements, #14 needs #5's phone check, so #16's evaluation scaffolding is the remaining option. #4 harness is done, its measurements need the phone. #12 waits for real #11 captures for its before/after numbers. #11 still needs real sessions captured. #10, #7 and #9 wait for their fake-robot checks; #5, #6, #8 and #3 still need the phone.
+**#16 Evaluation** on `feat/16-evaluation` (branched from `feat/13-mood-integration`): building the scaffolding that runs without the phone (routing accuracy on the Greek/English set, mood metrics from #12 runs, latency logging and the `docs/evaluation.md` template); real numbers need #11 captures, #15 and the phone. #13 code is done and waits for a trained `mood_b0.onnx` and the phone. #4 harness is done, its measurements need the phone. #12 waits for real #11 captures. #11 still needs real sessions captured. #10, #7 and #9 wait for their fake-robot checks; #5, #6, #8 and #3 still need the phone.
 
 ## How to work
 - `git checkout master && git pull`, then `git checkout -b feat/<issue>-<slug>`
@@ -192,7 +192,7 @@ Issue #15 · `feat/15-streaming-transcription` · **todo** · needs #4, #10
 - [ ] Error/restart handling
 
 ### 16. Evaluation
-Issue #16 · `feat/16-evaluation` · **todo** · needs #13, #15
+Issue #16 · `feat/16-evaluation` · **in progress** · needs #13, #15 (branched from `feat/13-mood-integration`)
 - [ ] Mood F1 + confusion matrix
 - [ ] Routing accuracy (Greek + English)
 - [ ] Latency
