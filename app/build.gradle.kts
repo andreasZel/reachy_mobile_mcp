@@ -64,6 +64,16 @@ android {
     androidResources {
         noCompress += "tflite"
     }
+
+    // Laya tests parse a 34 MB tokenizer.json
+    testOptions {
+        unitTests.all { it.maxHeapSize = "2g" }
+    }
+}
+
+// Unit tests use the desktop ONNX Runtime, the AAR's natives don't load on the JVM
+configurations.configureEach {
+    if (name.endsWith("UnitTestRuntimeClasspath")) exclude(group = "com.microsoft.onnxruntime", module = "onnxruntime-android")
 }
 
 kotlin {
@@ -93,4 +103,5 @@ dependencies {
     testImplementation(libs.junit)
     testImplementation(libs.kotlinx.coroutines.test)
     testImplementation(libs.ktor.client.cio)
+    testImplementation(libs.onnxruntime.jvm)
 }

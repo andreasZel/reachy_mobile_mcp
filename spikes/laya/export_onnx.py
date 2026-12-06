@@ -77,7 +77,20 @@ def main():
     excluded = [n.name for n in graph.node if n.op_type in ops and any(p in n.name for p in patterns)]
     print(f"quantizing {ops}, {len(excluded)} nodes kept fp32")
     quantize_dynamic(str(pre), str(int8), weight_type=QuantType.QInt8, op_types_to_quantize=ops, nodes_to_exclude=excluded, per_channel=args.per_channel, reduce_range=not args.full_range)
+    drop_unused_opsets(int8)
     print(f"{int8.name} {os.path.getsize(int8) / 2**20:.0f} MB")
+
+
+def drop_unused_opsets(path):
+    """The quantizer stamps preview domains (ai.onnx.ml 5) that older runtimes refuse; keep only used ones."""
+    import onnx
+    model = onnx.load(str(path))
+    used = {n.domain for n in model.graph.node} | {""}
+    kept = [o for o in model.opset_import if o.domain in used]
+    if len(kept) < len(model.opset_import):
+        del model.opset_import[:]
+        model.opset_import.extend(kept)
+        onnx.save(model, str(path))
 
 
 if __name__ == "__main__":

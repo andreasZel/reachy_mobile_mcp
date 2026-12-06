@@ -42,7 +42,19 @@ Most misses are commands with no keyword stem ("play something happy", "jot this
 | Tuning (#5) | 0.86 | 0.79 | 0.82 | 32/56 answered, all correct |
 | Held-out | 0.80 | 0.80 | 0.80 | 40/60 answered, 36 correct (0.90) |
 
-Median 326 ms per command on the PC. Laya and the keyword router miss mostly different phrases; the combination is #14's comparison.
+Median 326 ms per command on the PC. Laya and the keyword router miss mostly different phrases.
+
+**LayaRouter (#14)**: the int8 graph the app runs, gated: Laya's answer when its top probability is >= 0.8, else the keyword router. The design comes from #5 (tuning set), not from the held-out set. Probabilities are the ones `spikes/laya/golden.py` records with ONNX Runtime 1.32 (the app's version) on the PC CPU; the same `RoutingEvaluationTest` run writes `app/build/reports/evaluation/routing-laya.md`.
+
+| Router | Held-out Greek | Held-out English | Held-out all | Tuning all |
+|---|---|---|---|---|
+| Keyword | 0.767 | 0.733 | 0.750 | 1.000 |
+| Laya int8 alone (argmax) | 0.700 | 0.767 | 0.733 | 0.804 |
+| Laya fp32 alone (argmax) | 0.800 | 0.800 | 0.800 | 0.821 |
+| **Laya int8 >= 0.8, else keyword** | **0.833** | **0.867** | **0.850** | **1.000** |
+| Keyword, else Laya int8 >= 0.8 | 0.833 | 0.867 | 0.850 | 1.000 |
+
+The int8 graph is less confident than fp32: it answers 21/60 held-out commands at >= 0.8 (2 wrong) where fp32 answers 40. The combined router fixes 6 keyword misses with no new errors; the 9 left are commands neither knows ("take minutes", "κράτα πρακτικά", "άρχισε να γράφεις") and the 4 hard negatives, which Laya is not confident about either. int8 output depends on the runtime's int8 kernels (ORT 1.17.3 on the same PC moves probabilities by up to 0.34), so the phone's ARM numbers have to be measured there.
 
 **End to end** (robot audio -> STT -> router, on the phone): record each held-out phrase as a WAV, send it with `node scripts/fake_robot.mjs --wav <file> --realtime`, and read the `transcript` and `route` columns of the latency log (section 3).
 

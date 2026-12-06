@@ -12,6 +12,8 @@ coroutinesTest = "1.10.1"
 mcp = "0.10.0"
 kotlinLogging = "7.0.14"
 onnxruntime = "1.32.0"
+# Unit tests only: 1.18+ need msvcp140 >= 14.40, every local JDK loads an older one
+onnxruntimeJvmTest = "1.17.3"
 mediapipeTasks = "1.3.0"
 
 [libraries]
@@ -34,6 +36,7 @@ mcp-kotlin-sdk-client = { group = "io.modelcontextprotocol", name = "kotlin-sdk-
 mcp-kotlin-sdk-server = { group = "io.modelcontextprotocol", name = "kotlin-sdk-server", version.ref = "mcp" }
 kotlin-logging = { group = "io.github.oshai", name = "kotlin-logging", version.ref = "kotlinLogging" }
 onnxruntime-android = { group = "com.microsoft.onnxruntime", name = "onnxruntime-android", version.ref = "onnxruntime" }
+onnxruntime-jvm = { group = "com.microsoft.onnxruntime", name = "onnxruntime", version.ref = "onnxruntimeJvmTest" }
 mediapipe-tasks-vision = { group = "com.google.mediapipe", name = "tasks-vision", version.ref = "mediapipeTasks" }
 junit = { group = "junit", name = "junit", version.ref = "junit" }
 kotlinx-coroutines-test = { group = "org.jetbrains.kotlinx", name = "kotlinx-coroutines-test", version.ref = "coroutinesTest" }

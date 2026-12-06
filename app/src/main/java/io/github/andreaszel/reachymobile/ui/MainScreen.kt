@@ -84,6 +84,8 @@ fun MainScreen(onOpenSpeechTest: () -> Unit, onOpenLongTranscription: () -> Unit
 
             CommandLogCard()
 
+            RouterCard()
+
             NotesCard()
 
             MoodCard()

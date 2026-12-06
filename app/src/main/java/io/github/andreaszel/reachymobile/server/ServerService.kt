@@ -19,7 +19,7 @@ import io.github.andreaszel.reachymobile.evaluation.LatencyLog
 import io.github.andreaszel.reachymobile.mcp.McpHost
 import io.github.andreaszel.reachymobile.mood.MoodHost
 import io.github.andreaszel.reachymobile.router.CommandExecutor
-import io.github.andreaszel.reachymobile.router.KeywordRouter
+import io.github.andreaszel.reachymobile.router.LayaHost
 import io.github.andreaszel.reachymobile.settings.AppSettings
 import io.github.andreaszel.reachymobile.stt.CommandTranscriber
 import io.github.andreaszel.reachymobile.stt.PcmRecognizer
@@ -55,7 +55,8 @@ class ServerService : LifecycleService() {
 
     private fun startServer(port: Int) {
         val log: (String) -> Unit = { Log.i(TAG, it) }
-        val router = KeywordRouter()
+        val router = LayaHost.router(this)
+        lifecycleScope.launch(Dispatchers.Default) { LayaHost.preload(this@ServerService) }
         val handler = CommandHandler(CommandTranscriber(PcmRecognizer(this, log = log), router), CommandExecutor(router, McpHost.get(this)::client, MoodHost.source(this)::mood, log), McpHost.noteTaker(this), CommandLog::add, LatencyLog(File(getExternalFilesDir(null), LATENCY_FILE))::append, log)
         val robotServer = RobotServer(port, handler, log) { robot -> ServerStatus.updateRobot(robot); ServerStatus.update(ServerState.Running(port, robot != null)) }
         server = robotServer
