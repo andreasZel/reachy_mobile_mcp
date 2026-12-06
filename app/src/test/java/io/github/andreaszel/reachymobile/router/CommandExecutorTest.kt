@@ -15,6 +15,7 @@ import io.github.andreaszel.reachymobile.music.SongPlayer
 import io.github.andreaszel.reachymobile.notes.NoteTaker
 import io.github.andreaszel.reachymobile.server.RobotLink
 import io.github.andreaszel.reachymobile.server.protocol.PhoneMessage
+import io.github.andreaszel.reachymobile.stt.OneShotStreamRecognizer
 import io.github.andreaszel.reachymobile.stt.SpeechToText
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
@@ -34,7 +35,7 @@ class CommandExecutorTest {
     private val stt = object : SpeechToText {
         override suspend fun transcribe(pcm: ByteArray, language: String): List<String> = listOf("buy milk").also { heardLanguages.add(language) }
     }
-    private val notes by lazy { NoteTaker(folder.root, stt) }
+    private val notes by lazy { NoteTaker(folder.root, OneShotStreamRecognizer(stt)) }
     private val played = mutableListOf<String>()
     private val player = object : SongPlayer {
         override suspend fun play(source: String) {

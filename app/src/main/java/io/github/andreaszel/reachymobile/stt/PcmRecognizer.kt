@@ -59,11 +59,7 @@ class PcmRecognizer(private val context: Context, private val onDevice: Boolean 
         }
     }
 
-    private fun create(): SpeechRecognizer = when {
-        onDevice && SpeechRecognizer.isOnDeviceRecognitionAvailable(context) -> SpeechRecognizer.createOnDeviceSpeechRecognizer(context)
-        SpeechRecognizer.isRecognitionAvailable(context) -> SpeechRecognizer.createSpeechRecognizer(context).also { if (onDevice) log("On-device recognizer unavailable, using the default one") }
-        else -> throw SttException("No speech recognizer on this phone")
-    }
+    private fun create(): SpeechRecognizer = create(context, onDevice, log)
 
     private fun intent(language: String, source: ParcelFileDescriptor): Intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
         putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
@@ -98,6 +94,12 @@ class PcmRecognizer(private val context: Context, private val onDevice: Boolean 
     }
 
     companion object {
+        fun create(context: Context, onDevice: Boolean, log: (String) -> Unit): SpeechRecognizer = when {
+            onDevice && SpeechRecognizer.isOnDeviceRecognitionAvailable(context) -> SpeechRecognizer.createOnDeviceSpeechRecognizer(context)
+            SpeechRecognizer.isRecognitionAvailable(context) -> SpeechRecognizer.createSpeechRecognizer(context).also { if (onDevice) log("On-device recognizer unavailable, using the default one") }
+            else -> throw SttException("No speech recognizer on this phone")
+        }
+
         private const val MAX_RESULTS = 3
         private const val CHUNK_MS = 100L
         private const val CHUNK_BYTES = (Protocol.BYTES_PER_SECOND * CHUNK_MS / 1000).toInt()

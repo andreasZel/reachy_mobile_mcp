@@ -4,17 +4,25 @@ import io.github.andreaszel.reachymobile.server.RobotLink
 import io.github.andreaszel.reachymobile.server.protocol.PhoneMessage
 import io.github.andreaszel.reachymobile.server.protocol.Protocol
 import io.github.andreaszel.reachymobile.stt.CommandTranscriber
-import io.github.andreaszel.reachymobile.stt.SpeechToText
+import io.github.andreaszel.reachymobile.stt.PcmStream
+import io.github.andreaszel.reachymobile.stt.StreamConfig
+import io.github.andreaszel.reachymobile.stt.StreamRecognizer
+import io.github.andreaszel.reachymobile.stt.StreamSummary
+import io.github.andreaszel.reachymobile.stt.StreamTranscriber
 import io.github.andreaszel.reachymobile.stt.SttException
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Deferred
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.TimeoutCancellationException
+import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withTimeout
-import java.io.ByteArrayOutputStream
 import java.io.File
 import java.time.LocalDateTime
 import java.time.format.DateTimeFormatter
@@ -22,12 +30,14 @@ import kotlin.time.Duration
 import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.seconds
 
-// One notes session at a time: buffers streamed PCM, transcribes it once on stop
-class NoteTaker(private val dir: File, private val stt: SpeechToText, private val languages: List<String> = CommandTranscriber.DEFAULT_LANGUAGES, private val now: () -> LocalDateTime = LocalDateTime::now, private val slack: Duration = 10.seconds, private val maxBytes: Int = MAX_SECONDS * Protocol.BYTES_PER_SECOND, private val log: (String) -> Unit = {}) {
+// One notes session at a time: transcribes the stream while it arrives, segment by segment
+class NoteTaker(private val dir: File, private val recognizer: StreamRecognizer, private val languages: List<String> = CommandTranscriber.DEFAULT_LANGUAGES, private val now: () -> LocalDateTime = LocalDateTime::now, private val slack: Duration = 30.seconds, private val maxBacklogBytes: Int = MAX_BACKLOG_SECONDS * Protocol.BYTES_PER_SECOND, private val config: StreamConfig = StreamConfig(), private val scope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.Default), private val log: (String) -> Unit = {}) {
     private val mutex = Mutex()
-    private val audio = ByteArrayOutputStream()
-    private var active: Session? = null
+    private val fileLock = Any()
     private val _files = MutableStateFlow(listFiles())
+
+    @Volatile
+    private var active: Session? = null
 
     @Volatile
     private var robot: RobotLink? = null
@@ -46,83 +56,66 @@ class NoteTaker(private val dir: File, private val stt: SpeechToText, private va
         val at = now()
         val file = generateSequence(1) { it + 1 }.map { File(dir, "notes-${at.format(FILE_FORMAT)}${if (it == 1) "" else "-$it"}.md") }.first { !it.exists() }
         file.writeText("# Notes ${at.format(TITLE_FORMAT)}\n\n")
-        audio.reset()
-        val session = Session(file, link, language)
-        active = session
         refresh()
-        try {
-            link.send(PhoneMessage.StartStream)
-        } catch (e: Exception) {
-            active = null
-            throw e
-        }
-        log("Notes started: ${file.name}, language ${language ?: "auto"}")
+        val spoken = language ?: languages.first()
+        val stream = PcmStream(maxBacklogBytes)
+        link.send(PhoneMessage.StartStream)
+        val job = scope.async { transcribe(file, stream, spoken) }
+        active = Session(file, link, spoken, stream, job)
+        log("Notes started: ${file.name}, language $spoken")
         file
     }
 
-    suspend fun append(pcm: ByteArray) {
-        mutex.withLock {
-            val session = active ?: return
-            if (audio.size() + pcm.size <= maxBytes) audio.write(pcm)
-            else if (!session.truncated) {
-                session.truncated = true
-                log("Notes audio over $MAX_SECONDS s, dropping the rest")
-            }
+    fun append(pcm: ByteArray) {
+        val session = active ?: return
+        if (!session.stream.append(pcm) && !session.dropped) {
+            session.dropped = true
+            log("Notes backlog over $MAX_BACKLOG_SECONDS s, dropping audio until the recognizer catches up")
         }
     }
 
-    // Sends stop_stream, writes the transcript, then sends idle
+    // Sends stop_stream, waits for the rest of the audio, writes the summary, then sends idle
     suspend fun stop(): File {
-        val (session, pcm) = mutex.withLock {
+        val session = mutex.withLock {
             val session = active ?: throw IllegalStateException("No notes session running")
             active = null
-            session to audio.toByteArray().also { audio.reset() }
+            session
         }
         session.robot.send(PhoneMessage.StopStream)
-        val seconds = Protocol.durationMs(pcm) / 1000
-        val texts = try {
-            transcribe(pcm, session.language)
-        } catch (e: SttException) {
-            write(session.file, "_Transcription failed: ${e.message}_\n")
-            throw e
+        session.stream.close()
+        val left = StreamTranscriber.ms(session.stream.end - session.stream.start).milliseconds + slack
+        val summary = try {
+            withTimeout(left) { session.job.await() }
+        } catch (_: TimeoutCancellationException) {
+            session.job.cancel()
+            write(session.file, "_Transcription timed out ${left.inWholeSeconds} s after stop_\n")
+            throw SttException("Notes transcription timed out after ${left.inWholeSeconds} s")
         }
-        val body = texts?.let { (text, language) -> "$text\n\n_${seconds} s of audio, $language${if (session.truncated) ", truncated" else ""}_\n" } ?: "_No speech recognized in $seconds s of audio_\n"
-        write(session.file, body)
-        log("Notes saved: ${session.file.name}, $seconds s audio")
+        val seconds = summary.audioMs / 1000
+        val dropped = if (session.dropped) ", some audio dropped" else ""
+        write(session.file, if (summary.segments == 0) "_No speech recognized in $seconds s of audio${dropped}_\n" else "_${seconds} s of audio, ${session.language}${dropped}_\n")
+        log("Notes saved: ${session.file.name}, $seconds s audio, ${summary.segments} segments, ${summary.sessions} sessions, ${summary.errors} errors${if (summary.segmentedFellBack) ", segmented unsupported" else ""}")
         session.robot.send(PhoneMessage.Idle)
         return session.file
     }
 
-    // First language with speech wins; throws when every language failed
-    private suspend fun transcribe(pcm: ByteArray, preferred: String?): Pair<String, String>? {
-        if (pcm.isEmpty()) return null
-        val timeout = Protocol.durationMs(pcm).milliseconds + slack
-        val failures = mutableListOf<String>()
-        for (language in listOfNotNull(preferred) + languages.filter { it != preferred }) {
-            val texts = try {
-                withTimeout(timeout) { stt.transcribe(pcm, language) }
-            } catch (_: TimeoutCancellationException) {
-                failures.add("$language: timed out after ${timeout.inWholeSeconds} s")
-                continue
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                failures.add("$language: ${e.message ?: e::class.simpleName}")
-                continue
-            }
-            texts.map(String::trim).firstOrNull(String::isNotEmpty)?.let { return it to language }
-        }
-        if (failures.isNotEmpty()) throw SttException(failures.joinToString("; "))
-        return null
+    // A failure is written at once; stop() rethrows it
+    private suspend fun transcribe(file: File, stream: PcmStream, language: String): StreamSummary = try {
+        StreamTranscriber(recognizer, config, log).run(stream, language) { segment -> write(file, "**${StreamTranscriber.clock(segment.streamMs)}** ${segment.text}\n\n") }
+    } catch (e: SttException) {
+        log("Notes transcription failed: ${e.message}")
+        write(file, "_Transcription failed: ${e.message}_\n")
+        throw e
     }
 
     private fun interrupted(session: Session) {
         log("Notes ${session.file.name} never stopped, closing it")
+        session.job.cancel(CancellationException("Interrupted"))
         write(session.file, "_Interrupted: a new notes session started before this one stopped_\n")
     }
 
     private fun write(file: File, text: String) {
-        file.appendText(text)
+        synchronized(fileLock) { file.appendText(text) }
         refresh()
     }
 
@@ -134,13 +127,14 @@ class NoteTaker(private val dir: File, private val stt: SpeechToText, private va
 
     companion object {
         const val DIR_NAME = "notes"
-        const val MAX_SECONDS = 5 * 60
+        const val MAX_BACKLOG_SECONDS = 5 * 60
         private val FILE_FORMAT = DateTimeFormatter.ofPattern("yyyy-MM-dd_HH-mm-ss")
         private val TITLE_FORMAT = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss")
     }
 
-    private class Session(val file: File, val robot: RobotLink, val language: String?) {
-        var truncated = false
+    private class Session(val file: File, val robot: RobotLink, val language: String, val stream: PcmStream, val job: Deferred<StreamSummary>) {
+        @Volatile
+        var dropped = false
     }
 }
 

@@ -6,7 +6,7 @@ import io.github.andreaszel.reachymobile.music.MediaSongPlayer
 import io.github.andreaszel.reachymobile.music.MoodMusic
 import io.github.andreaszel.reachymobile.music.SongListFile
 import io.github.andreaszel.reachymobile.notes.NoteTaker
-import io.github.andreaszel.reachymobile.stt.PcmRecognizer
+import io.github.andreaszel.reachymobile.stt.PipeStreamRecognizer
 import io.modelcontextprotocol.kotlin.sdk.client.Client
 import io.modelcontextprotocol.kotlin.sdk.server.Server
 import io.modelcontextprotocol.kotlin.sdk.types.Implementation
@@ -64,7 +64,7 @@ class McpHost(private val server: Server) {
 
         private fun createNoteTaker(context: Context): NoteTaker {
             val log: (String) -> Unit = { Log.i(NOTES_TAG, it) }
-            return NoteTaker(File(filesDir(context), NoteTaker.DIR_NAME), PcmRecognizer(context, log = log), log = log)
+            return NoteTaker(File(filesDir(context), NoteTaker.DIR_NAME), PipeStreamRecognizer(context, log = log), log = log)
         }
 
         private fun filesDir(context: Context): File = context.applicationContext.let { it.getExternalFilesDir(null) ?: it.filesDir }

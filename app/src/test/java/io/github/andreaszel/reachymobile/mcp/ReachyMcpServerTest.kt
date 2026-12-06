@@ -6,6 +6,7 @@ import io.github.andreaszel.reachymobile.music.SongPlayer
 import io.github.andreaszel.reachymobile.notes.NoteTaker
 import io.github.andreaszel.reachymobile.server.RobotLink
 import io.github.andreaszel.reachymobile.server.protocol.PhoneMessage
+import io.github.andreaszel.reachymobile.stt.OneShotStreamRecognizer
 import io.github.andreaszel.reachymobile.stt.SpeechToText
 import io.modelcontextprotocol.kotlin.sdk.types.CallToolResult
 import io.modelcontextprotocol.kotlin.sdk.types.TextContent
@@ -35,7 +36,7 @@ class ReachyMcpServerTest {
     private val stt = object : SpeechToText {
         override suspend fun transcribe(pcm: ByteArray, language: String): List<String> = if (language == "en-US") listOf("buy milk") else emptyList()
     }
-    private val notes by lazy { NoteTaker(folder.root, stt) }
+    private val notes by lazy { NoteTaker(folder.root, OneShotStreamRecognizer(stt)) }
     private val played = mutableListOf<String>()
     private val player = object : SongPlayer {
         override suspend fun play(source: String) {

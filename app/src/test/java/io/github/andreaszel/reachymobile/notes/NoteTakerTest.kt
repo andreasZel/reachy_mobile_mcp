@@ -2,9 +2,15 @@ package io.github.andreaszel.reachymobile.notes
 
 import io.github.andreaszel.reachymobile.server.RobotLink
 import io.github.andreaszel.reachymobile.server.protocol.PhoneMessage
+import io.github.andreaszel.reachymobile.stt.OneShotStreamRecognizer
+import io.github.andreaszel.reachymobile.stt.ScriptedStreamRecognizer
+import io.github.andreaszel.reachymobile.stt.SessionEnd
+import io.github.andreaszel.reachymobile.stt.SessionOutcome
 import io.github.andreaszel.reachymobile.stt.SpeechToText
+import io.github.andreaszel.reachymobile.stt.StreamConfig
 import io.github.andreaszel.reachymobile.stt.SttException
 import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import org.junit.Assert.assertEquals
@@ -38,7 +44,7 @@ class NoteTakerTest {
         }
     }
     private val at = LocalDateTime.of(2026, 12, 5, 14, 3, 22)
-    private val notes by lazy { NoteTaker(folder.root, stt, now = { at }) }
+    private val notes by lazy { NoteTaker(folder.root, OneShotStreamRecognizer(stt), now = { at }) }
 
     @Test
     fun startStreamsThenStopWritesTranscriptAndIdles() = run {
@@ -52,19 +58,37 @@ class NoteTakerTest {
         assertEquals(file, notes.stop())
         assertEquals(listOf(PhoneMessage.StartStream, PhoneMessage.StopStream, PhoneMessage.Idle), sent)
         assertEquals(listOf(64_000 to "el-GR"), heard)
-        assertEquals("# Notes 2026-12-05 14:03:22\n\nαγόρασε γάλα\n\n_2 s of audio, el-GR_\n", file.readText())
+        assertEquals("# Notes 2026-12-05 14:03:22\n\n**00:00** αγόρασε γάλα\n\n_2 s of audio, el-GR_\n", file.readText())
         assertEquals(listOf(file), notes.files.value.map { it.file })
     }
 
     @Test
-    fun commandLanguageIsTriedFirstThenTheOthers() = run {
-        transcripts["el-GR"] = listOf("καλημέρα")
+    fun commandLanguageIsUsedForTheWholeSession() = run {
+        transcripts["en-US"] = listOf("good morning")
         notes.attach(robot)
         notes.start("en-US")
         notes.append(ByteArray(3_200))
         val file = notes.stop()
-        assertEquals(listOf("en-US", "el-GR"), heard.map { it.second })
-        assertTrue(file.readText().contains("καλημέρα\n\n_0 s of audio, el-GR_"))
+        assertEquals(listOf("en-US"), heard.map { it.second })
+        assertTrue(file.readText().endsWith("**00:00** good morning\n\n_0 s of audio, en-US_\n"))
+    }
+
+    @Test
+    fun segmentsAreWrittenWhileAudioArrives() = run {
+        val recognizer = ScriptedStreamRecognizer({
+            readTo(32_000)
+            hear("first part")
+            SessionOutcome(SessionEnd.Results, audio.position, 32_000)
+        })
+        val live = NoteTaker(folder.root, recognizer, now = { at })
+        live.attach(robot)
+        val file = live.start(null)
+        live.append(ByteArray(32_000))
+        while (!file.readText().contains("**00:00** first part")) delay(10)
+        live.append(ByteArray(64_000))
+        live.stop()
+        assertEquals(listOf(0L, 3_200L), recognizer.starts)
+        assertTrue(file.readText().endsWith("**00:00** first part\n\n_3 s of audio, el-GR_\n"))
     }
 
     @Test
@@ -78,18 +102,18 @@ class NoteTakerTest {
     }
 
     @Test
-    fun noAudioSkipsTheRecognizer() = run {
+    fun noAudioIsSavedAsNoSpeech() = run {
         notes.attach(robot)
-        notes.start(null)
+        val file = notes.start(null)
         notes.stop()
-        assertTrue(heard.isEmpty())
+        assertTrue(file.readText().endsWith("_No speech recognized in 0 s of audio_\n"))
     }
 
     @Test
     fun recognizerFailureIsWrittenAndThrownAfterStopStream() = run {
-        val failing = NoteTaker(folder.root, object : SpeechToText {
+        val failing = NoteTaker(folder.root, OneShotStreamRecognizer(object : SpeechToText {
             override suspend fun transcribe(pcm: ByteArray, language: String): List<String> = throw SttException("busy")
-        }, now = { at })
+        }), now = { at }, config = StreamConfig(maxErrorsInRow = 1, retryDelay = 1.milliseconds))
         failing.attach(robot)
         val file = failing.start(null)
         failing.append(ByteArray(3_200))
@@ -97,38 +121,40 @@ class NoteTakerTest {
             failing.stop()
             fail("Expected SttException")
         } catch (e: SttException) {
-            assertEquals("el-GR: busy; en-US: busy", e.message)
+            assertEquals("2 recognizer errors in a row at 00:00, last: busy", e.message)
         }
         assertEquals(listOf(PhoneMessage.StartStream, PhoneMessage.StopStream), sent)
-        assertTrue(file.readText().endsWith("_Transcription failed: el-GR: busy; en-US: busy_\n"))
+        assertTrue(file.readText().endsWith("_Transcription failed: 2 recognizer errors in a row at 00:00, last: busy_\n"))
     }
 
     @Test
     fun recognizerTimeoutCountsAsFailure() = run {
-        val slow = NoteTaker(folder.root, object : SpeechToText {
+        val slow = NoteTaker(folder.root, OneShotStreamRecognizer(object : SpeechToText {
             override suspend fun transcribe(pcm: ByteArray, language: String): List<String> = awaitCancellation()
-        }, languages = listOf("el-GR"), now = { at }, slack = 50.milliseconds)
+        }), now = { at }, slack = 50.milliseconds)
         slow.attach(robot)
-        slow.start(null)
+        val file = slow.start(null)
         slow.append(ByteArray(320))
         try {
             slow.stop()
             fail("Expected SttException")
         } catch (e: SttException) {
-            assertEquals("el-GR: timed out after 0 s", e.message)
+            assertEquals("Notes transcription timed out after 0 s", e.message)
         }
+        assertTrue(file.readText().endsWith("_Transcription timed out 0 s after stop_\n"))
     }
 
     @Test
     fun audioOverTheCapIsDropped() = run {
-        val capped = NoteTaker(folder.root, stt, now = { at }, maxBytes = 1_000)
+        val capped = NoteTaker(folder.root, OneShotStreamRecognizer(stt), now = { at }, maxBacklogBytes = 1_000)
         capped.attach(robot)
-        capped.start(null)
+        val file = capped.start(null)
         capped.append(ByteArray(600))
         capped.append(ByteArray(600))
         capped.append(ByteArray(400))
         capped.stop()
-        assertEquals(listOf(1_000, 1_000), heard.map { it.first })
+        assertEquals(listOf(1_000), heard.map { it.first })
+        assertTrue(file.readText().endsWith("_No speech recognized in 0 s of audio, some audio dropped_\n"))
     }
 
     @Test
@@ -137,7 +163,7 @@ class NoteTakerTest {
         notes.append(ByteArray(3_200))
         notes.start(null)
         notes.stop()
-        assertTrue(heard.isEmpty())
+        assertEquals(listOf(0), heard.map { it.first })
     }
 
     @Test

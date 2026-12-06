@@ -14,6 +14,7 @@ import io.github.andreaszel.reachymobile.router.Route
 import io.github.andreaszel.reachymobile.server.RobotLink
 import io.github.andreaszel.reachymobile.server.protocol.PhoneMessage
 import io.github.andreaszel.reachymobile.stt.CommandTranscriber
+import io.github.andreaszel.reachymobile.stt.OneShotStreamRecognizer
 import io.github.andreaszel.reachymobile.stt.SpeechToText
 import io.github.andreaszel.reachymobile.stt.Transcription
 import kotlinx.coroutines.runBlocking
@@ -53,7 +54,7 @@ class CommandHandlerTest {
     private val stt = object : SpeechToText {
         override suspend fun transcribe(pcm: ByteArray, language: String): List<String> = transcripts[language].orEmpty()
     }
-    private val notes by lazy { NoteTaker(folder.root, stt) }
+    private val notes by lazy { NoteTaker(folder.root, OneShotStreamRecognizer(stt)) }
     private val host by lazy { McpHost(ReachyMcpServer.create(MoodMusic({ SongLists(neutral = listOf("calm.mp3")) }, player), notes)) }
     private val handler by lazy { CommandHandler(CommandTranscriber(stt, KeywordRouter()), CommandExecutor(KeywordRouter(), host::client), notes, entries::add, timings::add) }
 
@@ -102,7 +103,7 @@ class CommandHandlerTest {
         handler.onStopRequested(robot)
         assertEquals(listOf(PhoneMessage.StartStream, PhoneMessage.StopStream, PhoneMessage.Idle), sent)
         val text = notes.files.value.single().file.readText()
-        assertTrue(text, text.endsWith("\n\nαγόρασε γάλα\n\n_2 s of audio, el-GR_\n"))
+        assertTrue(text, text.endsWith("\n\n**00:00** αγόρασε γάλα\n\n_2 s of audio, el-GR_\n"))
     }
 
     @Test
