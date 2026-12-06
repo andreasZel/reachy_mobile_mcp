@@ -16,6 +16,7 @@ import io.github.andreaszel.reachymobile.R
 import io.github.andreaszel.reachymobile.command.CommandHandler
 import io.github.andreaszel.reachymobile.command.CommandLog
 import io.github.andreaszel.reachymobile.mcp.McpHost
+import io.github.andreaszel.reachymobile.mood.MoodHost
 import io.github.andreaszel.reachymobile.router.CommandExecutor
 import io.github.andreaszel.reachymobile.router.KeywordRouter
 import io.github.andreaszel.reachymobile.settings.AppSettings
@@ -53,7 +54,7 @@ class ServerService : LifecycleService() {
     private fun startServer(port: Int) {
         val log: (String) -> Unit = { Log.i(TAG, it) }
         val router = KeywordRouter()
-        val handler = CommandHandler(CommandTranscriber(PcmRecognizer(this, log = log), router), CommandExecutor(router, McpHost.get(this)::client, log = log), McpHost.noteTaker(this), CommandLog::add, log)
+        val handler = CommandHandler(CommandTranscriber(PcmRecognizer(this, log = log), router), CommandExecutor(router, McpHost.get(this)::client, MoodHost.source(this)::mood, log), McpHost.noteTaker(this), CommandLog::add, log)
         val robotServer = RobotServer(port, handler, log) { robot -> ServerStatus.updateRobot(robot); ServerStatus.update(ServerState.Running(port, robot != null)) }
         server = robotServer
         lifecycleScope.launch(Dispatchers.IO) {

@@ -25,6 +25,11 @@ android {
         targetSdk = 36
         versionCode = 1
         versionName = "0.1.0"
+
+        // ONNX Runtime + MediaPipe native libs are ~50 MB per ABI
+        ndk {
+            abiFilters += "arm64-v8a"
+        }
     }
 
     signingConfigs {
@@ -54,6 +59,11 @@ android {
     buildFeatures {
         compose = true
     }
+
+    // MediaPipe memory-maps its model from assets
+    androidResources {
+        noCompress += "tflite"
+    }
 }
 
 kotlin {
@@ -77,6 +87,8 @@ dependencies {
     implementation(libs.mcp.kotlin.sdk.client)
     implementation(libs.mcp.kotlin.sdk.server)
     implementation(libs.kotlin.logging)
+    implementation(libs.onnxruntime.android)
+    implementation(libs.mediapipe.tasks.vision)
     debugImplementation(libs.androidx.compose.ui.tooling)
     testImplementation(libs.junit)
     testImplementation(libs.kotlinx.coroutines.test)

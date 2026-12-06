@@ -86,6 +86,8 @@ fun MainScreen(onOpenSpeechTest: () -> Unit, onOpenLongTranscription: () -> Unit
 
             NotesCard()
 
+            MoodCard()
+
             MusicTestCard()
 
             SwitchRow(label = "Dataset capture mode", checked = captureMode, onCheckedChange = { captureMode = it })

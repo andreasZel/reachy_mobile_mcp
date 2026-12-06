@@ -2,7 +2,13 @@ package io.github.andreaszel.reachymobile.router
 
 import io.github.andreaszel.reachymobile.mcp.McpHost
 import io.github.andreaszel.reachymobile.mcp.ReachyMcpServer
+import io.github.andreaszel.reachymobile.mood.CropRule
+import io.github.andreaszel.reachymobile.mood.FaceCrop
+import io.github.andreaszel.reachymobile.mood.FaceCropper
+import io.github.andreaszel.reachymobile.mood.FrameMoodSource
 import io.github.andreaszel.reachymobile.mood.Mood
+import io.github.andreaszel.reachymobile.mood.MoodEstimator
+import io.github.andreaszel.reachymobile.mood.MoodModel
 import io.github.andreaszel.reachymobile.music.MoodMusic
 import io.github.andreaszel.reachymobile.music.SongLists
 import io.github.andreaszel.reachymobile.music.SongPlayer
@@ -64,6 +70,24 @@ class CommandExecutorTest {
     @Test
     fun musicUsesTheMoodSource() = run {
         CommandExecutor(KeywordRouter(), host::client, { Mood.POSITIVE }).run(robot, "suggest a song")
+        assertEquals(listOf("happy.mp3"), played)
+        assertEquals(listOf<PhoneMessage>(PhoneMessage.Idle), sent)
+    }
+
+    @Test
+    fun musicFlowCapturesFramesEstimatesMoodAndPlays() = run {
+        val requested = mutableListOf<Int>()
+        val camera = object : RobotLink by robot {
+            override suspend fun captureFrames(count: Int, timeout: Duration): List<ByteArray> = List(count) { byteArrayOf(1) }.also { requested.add(count) }
+        }
+        val cropper = object : FaceCropper {
+            override fun crop(jpeg: ByteArray): FaceCrop = FaceCrop(IntArray(CropRule.SIZE * CropRule.SIZE), 0.9f)
+        }
+        val model = object : MoodModel {
+            override fun predict(input: FloatArray, count: Int): List<FloatArray> = List(count) { floatArrayOf(0.7f, 0.2f, 0.1f) }
+        }
+        CommandExecutor(KeywordRouter(), host::client, FrameMoodSource(MoodEstimator(cropper, { model }))::mood).run(camera, "suggest a song")
+        assertEquals(listOf(5), requested)
         assertEquals(listOf("happy.mp3"), played)
         assertEquals(listOf<PhoneMessage>(PhoneMessage.Idle), sent)
     }

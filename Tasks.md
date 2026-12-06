@@ -3,7 +3,7 @@
 Project brief, protocol and flows: `HANDOFF.md`. Each task = one GitHub issue (same number) = one branch.
 
 ## Next task
-**#4 Spike: long transcription** on `feat/4-long-transcription-spike` (branched from `feat/12-mood-training`): harness for segmented vs restart-with-buffering; measurements need the phone. #12 waits for real #11 captures for its before/after numbers. #11 still needs real sessions captured. #10, #7 and #9 wait for their fake-robot checks; #5, #6, #8 and #3 still need the phone.
+**#13 Mood integration** on `feat/13-mood-integration` (branched from `feat/4-long-transcription-spike`): code and JVM tests done; needs a trained `mood_b0.onnx` (#12, which needs #11 captures) and the phone for the end-to-end check. Next code task without the phone: #15 streaming transcription needs #4's measurements, #14 needs #5's phone check, so #16's evaluation scaffolding is the remaining option. #4 harness is done, its measurements need the phone. #12 waits for real #11 captures for its before/after numbers. #11 still needs real sessions captured. #10, #7 and #9 wait for their fake-robot checks; #5, #6, #8 and #3 still need the phone.
 
 ## How to work
 - `git checkout master && git pull`, then `git checkout -b feat/<issue>-<slug>`
@@ -24,6 +24,8 @@ Status: `todo` · `in progress` · `done` · `blocked` · `dropped`
 | 2026-12-05 | Build stack pinned to locally cached, compatible versions: Gradle 8.13, AGP 8.13.1, Kotlin 2.2.20, Compose BOM 2025.10.00, compile/target SDK 36. AGP 9.x / Kotlin 2.5 exist; upgrading is a separate change (AGP 9 has built-in Kotlin support) |
 | 2026-12-05 | MCP Kotlin SDK 0.10.0 (`kotlin-sdk-client` + `kotlin-sdk-server`): newest release built with Kotlin 2.2 / Ktor 3.2; 0.11+ needs Kotlin 2.3. Playback with `MediaPlayer`, no ExoPlayer dependency |
 | 2026-12-06 | Mood model: HSEmotion B0 (`tf_efficientnet_b0`, Apache-2.0) fine-tuned to 3 moods, exported as ONNX for `onnxruntime-android` (one runtime with Laya, no TFLite). Face crop with MediaPipe BlazeFace short range on PC and phone (`tasks-vision`) so crops match |
+| 2026-12-06 | App packages only `arm64-v8a`: ONNX Runtime + MediaPipe native libs are ~50 MB per ABI (debug APK 267 MB with all four ABIs, 92 MB with arm64 only). No emulator is usable here anyway |
+| 2026-12-06 | Mood model is not bundled in the APK: loaded from `models/mood_b0.onnx` in the external files dir and reloaded when pushed again, so retraining needs no rebuild; missing model -> `neutral` |
 
 ## Tasks
 
@@ -166,11 +168,16 @@ Issue #12 · `feat/12-mood-training` · **in progress** · needs #11 (branched f
 Notes: `training/` (own `.venv`, see `training/README.md`). Model: HSEmotion `enet_b0_8_best_afew` (timm `tf_efficientnet_b0`, 8 AffectNet classes). Its `.pt` release is a pickled module (code runs on load), so `common.convert_hsemotion` rebuilds it from the ONNX release: 81 ONNX convs map 1:1 onto timm convs, folded BatchNorm becomes an identity BN carrying the bias; matches onnxruntime to 1.7e-6, saved as a plain state dict loaded with `weights_only=True`. Baseline sums AffectNet probabilities into moods (happiness -> positive; neutral, surprise -> neutral; the other 5 -> negative). `crop_faces.py`: MediaPipe BlazeFace short range, best face with score >= 0.5, square side `max(w, h) * 1.2` centered, clipped, resized to 224; #13 must crop the same way on the phone. `train.py`: split by session folder (default last = test, previous = val, rest = train, needs 3+ sessions), 3-class head warm-started from the mean of each mood's AffectNet rows, `conv_head` + head + last `--unfreeze` stages trained, BN frozen, AdamW, class-weighted CE with label smoothing, augmentation, early stop on val macro-F1; grid over `--lrs` (default `3e-4,1e-4`; 1e-3 oscillates because HSEmotion's logits are around +-30) x `--unfreeze` (default `0,1,2`); writes `runs/<time>/report.md` (per-class F1 + confusion matrix, before vs after, test and val), `metrics.json`, `mood_b0.pt`. `export_onnx.py`: opset 17, softmax in graph, `input` `[N,3,224,224]` RGB ImageNet-normalized -> `probs` `[N,3]`, 16 MB, checked against torch, writes a `mood_b0.json` spec. Smoke-tested end to end on synthetic sessions (one public-domain face, arbitrary labels), so no real numbers yet. `training/data/`, `models/`, `runs/` are git-ignored.
 
 ### 13. Mood integration
-Issue #13 · `feat/13-mood-integration` · **todo** · needs #9, #12
-- [ ] On-device face detection + crop
-- [ ] 5 frames, average probabilities
-- [ ] No face / low confidence -> `neutral` + log
-- [ ] Music flow end-to-end
+Issue #13 · `feat/13-mood-integration` · **in progress** · needs #9, #12 (branched from `feat/4-long-transcription-spike`)
+- [x] Docs checked: MediaPipe Face Detector Android guide, ONNX Runtime Java API; signatures confirmed from the 1.3.0 / 1.32.0 jars
+- [x] On-device face detection + crop (same rule as `training/crop_faces.py`)
+- [x] 5 frames, average probabilities
+- [x] No face / low confidence -> `neutral` + log
+- [x] Music flow wired and tested on the JVM (STT -> router -> frames -> mood -> `play_mood_music` -> `idle`)
+- [ ] Music flow end-to-end on the target phone with a trained model (no device, no real #11 captures yet)
+- [ ] PR
+
+Notes: `mood/FrameMoodSource` is the `mood` hook of `CommandExecutor` (wired in `ServerService`): `captureFrames(5, 10 s)` -> `MoodEstimator` on `Dispatchers.Default`; any failure (timeout, model load) gives `neutral`, logged with the reason. `MoodEstimator`: each JPEG -> `FaceCropper` (a frame that fails to decode counts as no face), crops batched into one model call, probabilities averaged over frames with a face; no frames / no face / no model -> `neutral`, average top probability < 0.5 -> `neutral` ("Low confidence: positive 0.45"). `MediaPipeFaceCropper`: `tasks-vision` 1.3.0 FaceDetector, IMAGE mode, `blaze_face_short_range.tflite` in `assets/` (same file as `training/models/`, stored uncompressed), min score 0.5, best detection, `CropRule.square` (port of `square_box`, half-to-even rounding like Python's `round`, checked against Python output), scaled to 224 with bilinear filtering. PIL's `BILINEAR` antialiases on downscale and Android's does not, so far-away faces can differ slightly from training crops. `MoodInput` builds NCHW RGB ImageNet-normalized floats like `common.py`. `OnnxMoodModel`: `onnxruntime-android` 1.32.0 (same as the PC), input name read from the session. The model is not bundled: push it to `models/mood_b0.onnx` in the app's external files dir (`adb push training/runs/<run>/mood_b0.onnx /sdcard/Android/data/io.github.andreaszel.reachymobile/files/models/`); `MoodModelFile` reloads it when its size or time changes, so no restart is needed. Without it every estimate is `neutral` ("No mood model"). UI: `ui/MoodCard` shows the model path (red when missing), a "Read mood" button (5 frames via `captureWhileIdle`, robot must be idle) and the last estimates (mood, probabilities, fallback reason, faces/frames, time). Logcat tag `Mood`. Only `arm64-v8a` is packaged (Decisions). Tests: `MoodEstimatorTest`, `CropRuleTest` (crop + tensor layout), `FrameMoodSourceTest` (capture, failure, model reload), `musicFlowCapturesFramesEstimatesMoodAndPlays` in `CommandExecutorTest`. Phone check: push the model and a song list, start the server, `adb forward tcp:8765 tcp:8765`, `node scripts/fake_robot.mjs --wav suggest_song.wav --jpeg face.jpg --realtime`, then check the Mood card and the song.
 
 ### 14. Laya router
 Issue #14 · `feat/14-laya-router` · **todo** · needs #5, #9 (dropped if #5 fails)
