@@ -2,6 +2,7 @@ package io.github.andreaszel.reachymobile.mcp
 
 import android.content.Context
 import android.util.Log
+import io.github.andreaszel.reachymobile.evaluation.NotesLog
 import io.github.andreaszel.reachymobile.music.MediaSongPlayer
 import io.github.andreaszel.reachymobile.music.MoodMusic
 import io.github.andreaszel.reachymobile.music.SongListFile
@@ -64,11 +65,12 @@ class McpHost(private val server: Server) {
 
         private fun createNoteTaker(context: Context): NoteTaker {
             val log: (String) -> Unit = { Log.i(NOTES_TAG, it) }
-            return NoteTaker(File(filesDir(context), NoteTaker.DIR_NAME), PipeStreamRecognizer(context, log = log), log = log)
+            return NoteTaker(File(filesDir(context), NoteTaker.DIR_NAME), PipeStreamRecognizer(context, log = log), onFinished = NotesLog(File(filesDir(context), NOTES_LOG_FILE))::append, log = log)
         }
 
         private fun filesDir(context: Context): File = context.applicationContext.let { it.getExternalFilesDir(null) ?: it.filesDir }
 
         private const val NOTES_TAG = "Notes"
+        private const val NOTES_LOG_FILE = "evaluation/notes.csv"
     }
 }

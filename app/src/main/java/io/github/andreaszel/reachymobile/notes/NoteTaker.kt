@@ -1,5 +1,6 @@
 package io.github.andreaszel.reachymobile.notes
 
+import io.github.andreaszel.reachymobile.evaluation.NotesRun
 import io.github.andreaszel.reachymobile.server.RobotLink
 import io.github.andreaszel.reachymobile.server.protocol.PhoneMessage
 import io.github.andreaszel.reachymobile.server.protocol.Protocol
@@ -26,12 +27,14 @@ import kotlinx.coroutines.withTimeout
 import java.io.File
 import java.time.LocalDateTime
 import java.time.format.DateTimeFormatter
+import java.util.Locale
+import java.util.concurrent.atomic.AtomicLong
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.seconds
 
 // One notes session at a time: transcribes the stream while it arrives, segment by segment
-class NoteTaker(private val dir: File, private val recognizer: StreamRecognizer, private val languages: List<String> = CommandTranscriber.DEFAULT_LANGUAGES, private val now: () -> LocalDateTime = LocalDateTime::now, private val slack: Duration = 30.seconds, private val maxBacklogBytes: Int = MAX_BACKLOG_SECONDS * Protocol.BYTES_PER_SECOND, private val config: StreamConfig = StreamConfig(), private val scope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.Default), private val log: (String) -> Unit = {}) {
+class NoteTaker(private val dir: File, private val recognizer: StreamRecognizer, private val languages: List<String> = CommandTranscriber.DEFAULT_LANGUAGES, private val now: () -> LocalDateTime = LocalDateTime::now, private val slack: Duration = 30.seconds, private val maxBacklogBytes: Int = MAX_BACKLOG_SECONDS * Protocol.BYTES_PER_SECOND, private val config: StreamConfig = StreamConfig(), private val onFinished: (NotesRun) -> Unit = {}, private val scope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.Default), private val log: (String) -> Unit = {}) {
     private val mutex = Mutex()
     private val fileLock = Any()
     private val _files = MutableStateFlow(listFiles())
@@ -61,17 +64,15 @@ class NoteTaker(private val dir: File, private val recognizer: StreamRecognizer,
         val stream = PcmStream(maxBacklogBytes)
         link.send(PhoneMessage.StartStream)
         val job = scope.async { transcribe(file, stream, spoken) }
-        active = Session(file, link, spoken, stream, job)
+        active = Session(file, link, spoken, stream, job, System.currentTimeMillis())
         log("Notes started: ${file.name}, language $spoken")
         file
     }
 
     fun append(pcm: ByteArray) {
         val session = active ?: return
-        if (!session.stream.append(pcm) && !session.dropped) {
-            session.dropped = true
-            log("Notes backlog over $MAX_BACKLOG_SECONDS s, dropping audio until the recognizer catches up")
-        }
+        if (session.stream.append(pcm)) return
+        if (session.droppedBytes.getAndAdd(pcm.size.toLong()) == 0L) log("Notes backlog over $MAX_BACKLOG_SECONDS s, dropping audio until the recognizer catches up")
     }
 
     // Sends stop_stream, waits for the rest of the audio, writes the summary, then sends idle
@@ -89,14 +90,29 @@ class NoteTaker(private val dir: File, private val recognizer: StreamRecognizer,
         } catch (_: TimeoutCancellationException) {
             session.job.cancel()
             write(session.file, "_Transcription timed out ${left.inWholeSeconds} s after stop_\n")
-            throw SttException("Notes transcription timed out after ${left.inWholeSeconds} s")
+            val error = SttException("Notes transcription timed out after ${left.inWholeSeconds} s")
+            finished(session, null, error.message)
+            throw error
+        } catch (e: SttException) {
+            finished(session, null, e.message)
+            throw e
         }
         val seconds = summary.audioMs / 1000
-        val dropped = if (session.dropped) ", some audio dropped" else ""
-        write(session.file, if (summary.segments == 0) "_No speech recognized in $seconds s of audio${dropped}_\n" else "_${seconds} s of audio, ${session.language}${dropped}_\n")
-        log("Notes saved: ${session.file.name}, $seconds s audio, ${summary.segments} segments, ${summary.sessions} sessions, ${summary.errors} errors${if (summary.segmentedFellBack) ", segmented unsupported" else ""}")
+        val dropped = if (session.droppedBytes.get() > 0) ", some audio dropped" else ""
+        val missed = if (summary.uncoveredMs > 0) String.format(Locale.ROOT, ", %.1f s not heard", summary.uncoveredMs / 1000.0) else ""
+        write(session.file, if (summary.segments == 0) "_No speech recognized in $seconds s of audio${dropped}_\n" else "_${seconds} s of audio, ${session.language}${missed}${dropped}_\n")
+        log("Notes saved: ${session.file.name}, $seconds s audio, ${summary.segments} segments, ${summary.sessions} sessions, ${summary.errors} errors, ${summary.uncoveredMs} ms not heard in ${summary.uncovered.size} spans${if (summary.segmentedFellBack) ", segmented unsupported" else ""}")
+        finished(session, summary, null)
         session.robot.send(PhoneMessage.Idle)
         return session.file
+    }
+
+    private fun finished(session: Session, summary: StreamSummary?, error: String?) {
+        try {
+            onFinished(NotesRun(session.startedMillis, session.file.name, session.language, config, StreamTranscriber.ms(session.droppedBytes.get()), summary, error))
+        } catch (e: Exception) {
+            log("Notes log failed: ${e.message}")
+        }
     }
 
     // A failure is written at once; stop() rethrows it
@@ -132,9 +148,8 @@ class NoteTaker(private val dir: File, private val recognizer: StreamRecognizer,
         private val TITLE_FORMAT = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss")
     }
 
-    private class Session(val file: File, val robot: RobotLink, val language: String, val stream: PcmStream, val job: Deferred<StreamSummary>) {
-        @Volatile
-        var dropped = false
+    private class Session(val file: File, val robot: RobotLink, val language: String, val stream: PcmStream, val job: Deferred<StreamSummary>, val startedMillis: Long) {
+        val droppedBytes = AtomicLong()
     }
 }
 

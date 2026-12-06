@@ -121,7 +121,18 @@ The fake robot answers `capture_frames` at once from one JPEG, so `mood_ms` here
 
 ## 4. Notes transcription
 
-Measured with the long transcription harness (#4, "Long transcription test" screen): WER against a reference text and uncovered audio per mode, over a 5+ minute recording. #15's streaming transcriber is measured the same way.
+Measured over a 10+ minute recording with a reference text (UTF-8, what is said in the WAV). WER uses the same tokens as the app (`TextNormalizer`: lowercase, no accents, final sigma as σ) and word-level Levenshtein (`WordAlignment`). Uncovered audio is stream audio no recognizer session heard: a session covers from its start to its end of speech (to where it ended in segmented mode; a failed session only up to its last result). Audio dropped over the 5 minute backlog cap is counted separately.
+
+- **Single session, segmented, restart with buffering**: the #4 harness ("Long transcription test" screen) writes WER, uncovered spans and missed runs to `spike/long-<mode>-<time>.md`.
+- **Streaming (#15)**, the real notes path: each notes session appends a row to `evaluation/notes.csv` in the app's external files dir (`NotesLog`: mode, overlap, audio, dropped, sessions, segments, errors, whether segmented mode was ignored, uncovered ms, spans, longest gap, the 20 longest gaps as `mm:ss+ms`, error). The notes file footer also says `N s not heard` when anything was. Then on the PC:
+
+```
+adb forward tcp:8765 tcp:8765
+node scripts/fake_robot.mjs --wav take_notes.wav --notes-wav long.wav --realtime --timeout 900
+node scripts/notes_report.mjs --ref long.txt
+```
+
+`notes_report.mjs` pulls `notes/` and `evaluation/notes.csv` to `evaluation/results/` (git-ignored), scores the newest notes file (or `--notes <file>`) and prints the row below, the run's coverage, the unheard spans and the longest runs of reference words missing from the notes with the time of the last segment before each. Tests: `node --test scripts/lib/notes_metrics.test.mjs`.
 
 | Approach | Audio | WER | Uncovered audio | Longest gap |
 |---|---|---|---|---|

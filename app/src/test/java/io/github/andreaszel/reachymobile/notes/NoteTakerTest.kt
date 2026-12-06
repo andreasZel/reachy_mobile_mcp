@@ -1,7 +1,9 @@
 package io.github.andreaszel.reachymobile.notes
 
+import io.github.andreaszel.reachymobile.evaluation.NotesRun
 import io.github.andreaszel.reachymobile.server.RobotLink
 import io.github.andreaszel.reachymobile.server.protocol.PhoneMessage
+import io.github.andreaszel.reachymobile.stt.AudioSpan
 import io.github.andreaszel.reachymobile.stt.OneShotStreamRecognizer
 import io.github.andreaszel.reachymobile.stt.ScriptedStreamRecognizer
 import io.github.andreaszel.reachymobile.stt.SessionEnd
@@ -29,6 +31,7 @@ class NoteTakerTest {
 
     private val sent = mutableListOf<PhoneMessage>()
     private val heard = mutableListOf<Pair<Int, String>>()
+    private val runs = mutableListOf<NotesRun>()
     private val transcripts = mutableMapOf<String, List<String>>()
     private val robot = object : RobotLink {
         override suspend fun send(message: PhoneMessage) {
@@ -155,6 +158,57 @@ class NoteTakerTest {
         capped.stop()
         assertEquals(listOf(1_000), heard.map { it.first })
         assertTrue(file.readText().endsWith("_No speech recognized in 0 s of audio, some audio dropped_\n"))
+    }
+
+    @Test
+    fun finishedRunReportsDroppedAudio() = run {
+        val capped = NoteTaker(folder.root, OneShotStreamRecognizer(stt), now = { at }, maxBacklogBytes = 1_000, onFinished = runs::add)
+        capped.attach(robot)
+        capped.start("en-US")
+        capped.append(ByteArray(600))
+        capped.append(ByteArray(640))
+        capped.append(ByteArray(400))
+        capped.stop()
+        val run = runs.single()
+        assertEquals("notes-2026-12-05_14-03-22.md", run.file)
+        assertEquals("en-US", run.language)
+        assertEquals(20L, run.droppedMs)
+        assertEquals(31L, run.summary?.audioMs)
+        assertEquals(null, run.error)
+    }
+
+    @Test
+    fun skippedAudioIsWrittenAsNotHeard() = run {
+        val recognizer = ScriptedStreamRecognizer({
+            readTo(32_000)
+            hear("hello")
+            readTo(96_000)
+            SessionOutcome(SessionEnd.Failed("SERVER (4)"), audio.position, 96_000)
+        })
+        val live = NoteTaker(folder.root, recognizer, now = { at }, config = StreamConfig(retryDelay = 1.milliseconds), onFinished = runs::add)
+        live.attach(robot)
+        val file = live.start(null)
+        live.append(ByteArray(128_000))
+        live.stop()
+        assertEquals(listOf(0L, 64_000L), recognizer.starts)
+        assertTrue(file.readText().endsWith("**00:00** hello\n\n_4 s of audio, el-GR, 1.0 s not heard_\n"))
+        assertEquals(listOf(AudioSpan(1_000, 2_000)), runs.single().summary?.uncovered)
+    }
+
+    @Test
+    fun failedRunIsReportedWithItsError() = run {
+        val failing = NoteTaker(folder.root, OneShotStreamRecognizer(object : SpeechToText {
+            override suspend fun transcribe(pcm: ByteArray, language: String): List<String> = throw SttException("busy")
+        }), now = { at }, config = StreamConfig(maxErrorsInRow = 0, retryDelay = 1.milliseconds), onFinished = runs::add)
+        failing.attach(robot)
+        failing.start(null)
+        try {
+            failing.stop()
+            fail("Expected SttException")
+        } catch (_: SttException) {
+        }
+        assertEquals(null, runs.single().summary)
+        assertEquals("1 recognizer errors in a row at 00:00, last: busy", runs.single().error)
     }
 
     @Test

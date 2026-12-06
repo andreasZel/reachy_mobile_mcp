@@ -22,7 +22,7 @@ class StreamTranscriberTest {
         val summary = StreamTranscriber(recognizer).run(closedStream(10), "el-GR", heard::add)
         assertEquals(listOf(0L), recognizer.starts)
         assertEquals(listOf(NoteSegment(1_500, "first", true), NoteSegment(3_000, "second", false)), heard)
-        assertEquals(StreamSummary(10_000, 1, 2, 0, false), summary)
+        assertEquals(StreamSummary(10_000, 1, 2, 0, false, emptyList()), summary)
     }
 
     @Test
@@ -40,7 +40,7 @@ class StreamTranscriberTest {
         assertEquals(listOf(0L, 2 * SECOND, 5 * SECOND), recognizer.starts)
         assertEquals(listOf(true, false, false), recognizer.modes)
         assertEquals(listOf(NoteSegment(0, "Buy milk and", false), NoteSegment(2_000, "eggs", false)), heard)
-        assertEquals(StreamSummary(10_000, 3, 2, 0, true), summary)
+        assertEquals(StreamSummary(10_000, 3, 2, 0, true, emptyList()), summary)
     }
 
     @Test
@@ -53,6 +53,18 @@ class StreamTranscriberTest {
         val summary = StreamTranscriber(recognizer, StreamConfig(mode = StreamMode.RESTART, retryDelay = 1.milliseconds)).run(closedStream(10), "en-US", heard::add)
         assertEquals(listOf(0L, 4 * SECOND), recognizer.starts)
         assertEquals(1, summary.errors)
+    }
+
+    @Test
+    fun audioAFailedSessionSkippedIsReportedAsUncovered() = run {
+        val recognizer = ScriptedStreamRecognizer({
+            readTo(4 * SECOND)
+            SessionOutcome(SessionEnd.Failed("SERVER (4)"), audio.position, 3 * SECOND)
+        })
+        val summary = StreamTranscriber(recognizer, StreamConfig(mode = StreamMode.RESTART, retryDelay = 1.milliseconds)).run(closedStream(10), "en-US", heard::add)
+        assertEquals(listOf(0L, 2 * SECOND), recognizer.starts)
+        assertEquals(StreamSummary(10_000, 2, 0, 1, false, listOf(AudioSpan(0, 2_000))), summary)
+        assertEquals(2_000L, summary.uncoveredMs)
     }
 
     @Test

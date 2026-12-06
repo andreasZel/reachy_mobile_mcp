@@ -17,6 +17,7 @@ class StreamTranscriber(private val recognizer: StreamRecognizer, private val co
         var segments = 0
         var errors = 0
         var previousText: String? = null
+        val covered = mutableListOf<AudioSpan>()
         val overlap = bytes(config.overlapMs)
         while (true) {
             stream.discardBefore(start)
@@ -36,6 +37,12 @@ class StreamTranscriber(private val recognizer: StreamRecognizer, private val co
                 }
             }
             val end = outcome.end
+            val heardTo = when (end) {
+                SessionEnd.SegmentedEnd -> outcome.endByte
+                is SessionEnd.Failed -> lastAt ?: sessionStart
+                else -> outcome.endOfSpeechByte ?: outcome.endByte
+            }
+            covered.add(AudioSpan(ms(sessionStart), ms(heardTo)))
             if (segmented && end == SessionEnd.Results) {
                 log("Recognizer ignored segmented mode, restarting after each utterance")
                 segmented = false
@@ -53,7 +60,7 @@ class StreamTranscriber(private val recognizer: StreamRecognizer, private val co
             }.let { it - it % 2 }.coerceAtMost(stream.end)
             val closed = stream.isClosed
             val done = if (end is SessionEnd.Failed) next >= stream.end else next >= stream.end - MIN_STEP_BYTES || (outcome.endOfSpeechByte ?: outcome.endByte) >= stream.end
-            if (closed && done) return StreamSummary(ms(stream.end), sessions, segments, errors, config.mode == StreamMode.SEGMENTED && !segmented)
+            if (closed && done) return StreamSummary(ms(stream.end), sessions, segments, errors, config.mode == StreamMode.SEGMENTED && !segmented, AudioSpan.uncovered(covered, ms(stream.end)))
             if (end is SessionEnd.Failed) delay(config.retryDelay)
             start = next
         }
@@ -91,4 +98,7 @@ data class StreamConfig(val mode: StreamMode = StreamMode.SEGMENTED, val overlap
 // streamMs from word timing when wordTimed, else the start of the audio it came from
 data class NoteSegment(val streamMs: Long, val text: String, val wordTimed: Boolean)
 
-data class StreamSummary(val audioMs: Long, val sessions: Int, val segments: Int, val errors: Int, val segmentedFellBack: Boolean)
+// uncovered: stream audio no session heard (failed sessions count up to their last segment)
+data class StreamSummary(val audioMs: Long, val sessions: Int, val segments: Int, val errors: Int, val segmentedFellBack: Boolean, val uncovered: List<AudioSpan>) {
+    val uncoveredMs: Long get() = uncovered.sumOf { it.lengthMs }
+}
