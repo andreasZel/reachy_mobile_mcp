@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // Fake Reachy client for the phone's WebSocket server (Node 22+, no dependencies)
-import { readFileSync } from "node:fs";
+import { appendFileSync, existsSync, readFileSync } from "node:fs";
 import { parseArgs } from "node:util";
 
 const SAMPLE_RATE = 16000;
@@ -19,11 +19,13 @@ const usage = `Usage: node scripts/fake_robot.mjs [options]
   --realtime               pace audio chunks in real time
   --stop-after <s>         send stop_requested after streaming for s seconds (default 5, without --notes-wav)
   --timeout <s>            give up after s seconds (default 60)
+  --latency-csv <file>     append wav, reply and ms from command_end to the first
+                           phone message and to the reply (idle, error or start_stream)
 
 Sends the WAV as a command, answers capture_frames and start_stream, exits 0 on idle.
 Through adb: adb forward tcp:8765 tcp:8765, then --url ws://127.0.0.1:8765`;
 
-const { values: args } = parseArgs({ options: { url: { type: "string", default: "ws://127.0.0.1:8765" }, wav: { type: "string" }, "notes-wav": { type: "string" }, jpeg: { type: "string" }, "frames-only": { type: "boolean", default: false }, "chunk-ms": { type: "string", default: "100" }, realtime: { type: "boolean", default: false }, "stop-after": { type: "string", default: "5" }, timeout: { type: "string", default: "60" }, help: { type: "boolean", short: "h", default: false } } });
+const { values: args } = parseArgs({ options: { url: { type: "string", default: "ws://127.0.0.1:8765" }, wav: { type: "string" }, "notes-wav": { type: "string" }, jpeg: { type: "string" }, "frames-only": { type: "boolean", default: false }, "chunk-ms": { type: "string", default: "100" }, realtime: { type: "boolean", default: false }, "stop-after": { type: "string", default: "5" }, timeout: { type: "string", default: "60" }, "latency-csv": { type: "string" }, help: { type: "boolean", short: "h", default: false } } });
 
 if (args.help) {
     console.log(usage);
@@ -64,6 +66,8 @@ const jpeg = args.jpeg ? readFileSync(args.jpeg) : null;
 const chunkBytes = Number(args["chunk-ms"]) * BYTES_PER_MS;
 const chunkMs = Number(args["chunk-ms"]);
 let streaming = false;
+let commandEndAt = null;
+let firstMessageMs = null;
 
 const sendJson = (message) => {
     log(`-> ${JSON.stringify(message)}`);
@@ -85,6 +89,17 @@ const sendCommand = async () => {
     const chunks = await sendAudio(pcm, () => true);
     log(`-> ${chunks} audio chunks, ${pcm.length} bytes, ${Math.round(pcm.length / BYTES_PER_MS)} ms`);
     sendJson({ type: "command_end" });
+    commandEndAt = performance.now();
+};
+
+// Robot-side latency: STT, routing and mood as seen over the socket
+const recordReply = (type) => {
+    const ms = Math.round(performance.now() - commandEndAt);
+    log(`command_end -> ${type}: ${ms} ms (first phone message after ${firstMessageMs} ms)`);
+    if (!args["latency-csv"]) return;
+    if (!existsSync(args["latency-csv"])) appendFileSync(args["latency-csv"], "wav,reply,first_message_ms,reply_ms\n");
+    appendFileSync(args["latency-csv"], `"${(args.wav ?? "tone").replaceAll("\"", "\"\"")}",${type},${firstMessageMs},${ms}\n`);
+    commandEndAt = null;
 };
 
 const sendFrames = (count) => {
@@ -131,6 +146,8 @@ ws.addEventListener("message", (event) => {
     if (typeof event.data !== "string") return log(`<- unexpected binary message, ${event.data.byteLength} bytes`);
     log(`<- ${event.data}`);
     const message = JSON.parse(event.data);
+    if (commandEndAt !== null && firstMessageMs === null) firstMessageMs = Math.round(performance.now() - commandEndAt);
+    if (commandEndAt !== null && ["idle", "error", "start_stream"].includes(message.type)) recordReply(message.type);
     if (message.type === "capture_frames") sendFrames(message.count);
     if (message.type === "start_stream") stream();
     if (message.type === "stop_stream") streaming = false;

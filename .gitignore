@@ -32,3 +32,6 @@ training/data/
 # Mood model weights and training runs
 training/models/
 training/runs/
+
+# Evaluation logs pulled from the phone (contain transcripts)
+evaluation/results/

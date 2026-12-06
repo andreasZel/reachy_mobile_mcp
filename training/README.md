@@ -19,11 +19,13 @@ node ..\scripts\pull_dataset.mjs
 .venv\Scripts\python crop_faces.py
 .venv\Scripts\python train.py
 .venv\Scripts\python export_onnx.py runs\<run>\mood_b0.pt
+.venv\Scripts\python evaluate.py runs\<run>\mood_b0.onnx --sessions <test session>
 ```
 
 - `pull_dataset.mjs` copies the phone's captures to `data/dataset/<session>/<mood>/*.jpg`.
 - `crop_faces.py` writes `data/crops/<session>/<mood>/*.jpg` plus `data/crops/crops.csv` (frames with no face are listed as `no_face` and skipped). The first run downloads the detector and the HSEmotion ONNX to `models/`.
 - `train.py` writes `runs/<time>/`: `report.md` (per-class F1 and confusion matrix, before vs after, on test and validation, plus the trial table), `metrics.json`, `train.log`, `mood_b0.pt`. Use `--lrs`, `--unfreeze`, `--epochs`, `--patience` to change the grid.
 - `export_onnx.py` writes `mood_b0.onnx` (~16 MB) and `mood_b0.json` (input/output spec) next to the checkpoint.
+- `evaluate.py` (#16) runs the exported ONNX file on held-out sessions per frame and per command like the app (5 frames, averaged, top < 0.5 or no face -> `neutral`) and writes `runs/eval-<time>/report.md` + `metrics.json`. Results go in `docs/evaluation.md`.
 
 `data/`, `models/` and `runs/` are git-ignored: face images and weights never go into git.

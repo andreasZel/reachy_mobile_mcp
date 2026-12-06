@@ -3,7 +3,7 @@
 Project brief, protocol and flows: `HANDOFF.md`. Each task = one GitHub issue (same number) = one branch.
 
 ## Next task
-**#16 Evaluation** on `feat/16-evaluation` (branched from `feat/13-mood-integration`): building the scaffolding that runs without the phone (routing accuracy on the Greek/English set, mood metrics from #12 runs, latency logging and the `docs/evaluation.md` template); real numbers need #11 captures, #15 and the phone. #13 code is done and waits for a trained `mood_b0.onnx` and the phone. #4 harness is done, its measurements need the phone. #12 waits for real #11 captures. #11 still needs real sessions captured. #10, #7 and #9 wait for their fake-robot checks; #5, #6, #8 and #3 still need the phone.
+**#16 Evaluation** on `feat/16-evaluation` (branched from `feat/13-mood-integration`): scaffolding done (held-out routing set and report, mood `evaluate.py`, per-stage latency log + `latency_report.mjs`, `docs/evaluation.md` with the typed-text routing numbers); the remaining numbers need #11 captures, a #12 run, #15 and the phone. #13 code is done and waits for a trained `mood_b0.onnx` and the phone. #4 harness is done, its measurements need the phone. #12 waits for real #11 captures. #11 still needs real sessions captured. #10, #7 and #9 wait for their fake-robot checks; #5, #6, #8 and #3 still need the phone. #14 can start without the phone using #16's routing evaluation (Laya on PC vs keyword vs combined), but its decision needs #5's phone numbers.
 
 ## How to work
 - `git checkout master && git pull`, then `git checkout -b feat/<issue>-<slug>`
@@ -26,6 +26,7 @@ Status: `todo` · `in progress` · `done` · `blocked` · `dropped`
 | 2026-12-06 | Mood model: HSEmotion B0 (`tf_efficientnet_b0`, Apache-2.0) fine-tuned to 3 moods, exported as ONNX for `onnxruntime-android` (one runtime with Laya, no TFLite). Face crop with MediaPipe BlazeFace short range on PC and phone (`tasks-vision`) so crops match |
 | 2026-12-06 | App packages only `arm64-v8a`: ONNX Runtime + MediaPipe native libs are ~50 MB per ABI (debug APK 267 MB with all four ABIs, 92 MB with arm64 only). No emulator is usable here anyway |
 | 2026-12-06 | Mood model is not bundled in the APK: loaded from `models/mood_b0.onnx` in the external files dir and reloaded when pushed again, so retraining needs no rebuild; missing model -> `neutral` |
+| 2026-12-06 | Routing is scored on a frozen held-out set (`evaluation/routing.csv`); `spikes/laya/commands.csv` is the tuning set. Routers are never changed to fix held-out misses |
 
 ## Tasks
 
@@ -193,7 +194,15 @@ Issue #15 · `feat/15-streaming-transcription` · **todo** · needs #4, #10
 
 ### 16. Evaluation
 Issue #16 · `feat/16-evaluation` · **in progress** · needs #13, #15 (branched from `feat/13-mood-integration`)
-- [ ] Mood F1 + confusion matrix
-- [ ] Routing accuracy (Greek + English)
-- [ ] Latency
-- [ ] `docs/evaluation.md`
+- [x] Held-out routing set `evaluation/routing.csv` (30 el + 30 en)
+- [x] Routing accuracy, typed text: keyword router + Laya on PC (Greek + English)
+- [x] Mood evaluation script (per frame + per command, app rule)
+- [x] Latency logging per stage on the phone + robot side + summary script
+- [x] `docs/evaluation.md` template with the current numbers
+- [ ] Mood F1 + confusion matrix on a real test session (needs #11 captures, #12 run)
+- [ ] Routing accuracy end to end, Greek + English WAVs on the target phone
+- [ ] Latency on the target phone
+- [ ] Notes WER / lost audio (needs #4 measurements, #15)
+- [ ] PR
+
+Notes: Routing: `evaluation/routing.csv` is new phrasing only, 10 per label per language, with hard negatives ("delete my notes"); don't tune routers on it (new phrases go to `spikes/laya/commands.csv`). `RoutingEvaluation` (test sources, works on any `Router`, so #14 reuses it) + `RoutingEvaluationTest` writes `app/build/reports/evaluation/routing.md`; it measures, it doesn't gate. Keyword router held-out: 0.767 el, 0.733 en (1.000 on the tuning set); misses are commands with no stem and the hard negatives. Laya fp32 on PC held-out (`baseline.py --data evaluation/routing.csv`): 0.80 el, 0.80 en, gate >= 0.8 answers 40/60 with 4 wrong; it misses mostly different phrases than the keyword router. Mood: `training/evaluate.py <onnx> --sessions <test>` runs the exported ONNX per frame (argmax) and per command (crops.csv frames grouped per capture by 5, averaged, top < 0.5 or no face -> `neutral`, fallbacks counted), reusing `train.py`'s `metrics`/`table`; smoke-tested on synthetic crops only. Latency: `CommandExecutor.run` returns `CommandRun` (route, mood, route/mood/tool ms), `CommandHandler` adds STT and total and calls `onTimed` -> `evaluation/LatencyLog` appends `evaluation/latency.csv` in the external files dir (also has transcript, language, route, mood, STT error, so it doubles as the end-to-end routing log); Logcat line `Command took ...`. `fake_robot.mjs --latency-csv <file>` appends robot-side `command_end` -> first message / reply ms. `node scripts/latency_report.mjs [--robot <csv>]` pulls the log to `evaluation/results/` (git-ignored, has transcripts) and prints n/median/p90/max per stage and route. `--latency-csv` is not yet run against a live server. Tests: `RoutingEvaluationTest`, `LatencyLogTest`, timing asserts in `CommandExecutorTest` and `CommandHandlerTest`.

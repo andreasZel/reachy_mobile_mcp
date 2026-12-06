@@ -15,6 +15,7 @@ import io.github.andreaszel.reachymobile.MainActivity
 import io.github.andreaszel.reachymobile.R
 import io.github.andreaszel.reachymobile.command.CommandHandler
 import io.github.andreaszel.reachymobile.command.CommandLog
+import io.github.andreaszel.reachymobile.evaluation.LatencyLog
 import io.github.andreaszel.reachymobile.mcp.McpHost
 import io.github.andreaszel.reachymobile.mood.MoodHost
 import io.github.andreaszel.reachymobile.router.CommandExecutor
@@ -25,6 +26,7 @@ import io.github.andreaszel.reachymobile.stt.PcmRecognizer
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import java.io.File
 import kotlin.concurrent.thread
 
 // Hosts the robot WebSocket server
@@ -54,7 +56,7 @@ class ServerService : LifecycleService() {
     private fun startServer(port: Int) {
         val log: (String) -> Unit = { Log.i(TAG, it) }
         val router = KeywordRouter()
-        val handler = CommandHandler(CommandTranscriber(PcmRecognizer(this, log = log), router), CommandExecutor(router, McpHost.get(this)::client, MoodHost.source(this)::mood, log), McpHost.noteTaker(this), CommandLog::add, log)
+        val handler = CommandHandler(CommandTranscriber(PcmRecognizer(this, log = log), router), CommandExecutor(router, McpHost.get(this)::client, MoodHost.source(this)::mood, log), McpHost.noteTaker(this), CommandLog::add, LatencyLog(File(getExternalFilesDir(null), LATENCY_FILE))::append, log)
         val robotServer = RobotServer(port, handler, log) { robot -> ServerStatus.updateRobot(robot); ServerStatus.update(ServerState.Running(port, robot != null)) }
         server = robotServer
         lifecycleScope.launch(Dispatchers.IO) {
@@ -83,6 +85,7 @@ class ServerService : LifecycleService() {
         private const val CHANNEL_ID = "server"
         private const val NOTIFICATION_ID = 1
         private const val ACTION_STOP = "stop"
+        private const val LATENCY_FILE = "evaluation/latency.csv"
 
         fun start(context: Context) {
             context.startForegroundService(Intent(context, ServerService::class.java))

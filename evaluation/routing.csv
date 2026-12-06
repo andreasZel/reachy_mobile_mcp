@@ -1,0 +1,61 @@
+lang,text,tool
+el,μπορείς να μου βάλεις ένα τραγούδι;,play_mood_music
+el,θα ήθελα λίγη μουσική,play_mood_music
+el,παίξε κάτι χαρούμενο,play_mood_music
+el,βάλε ένα τραγούδι που να μου ταιριάζει,play_mood_music
+el,ρίξε λίγη μουσική,play_mood_music
+el,έχω όρεξη για μουσική,play_mood_music
+el,διάλεξε εσύ ένα τραγούδι,play_mood_music
+el,παιξε μουσικη,play_mood_music
+el,θέλω να ακούσω κάτι,play_mood_music
+el,βάλε κάτι να χαλαρώσω,play_mood_music
+el,ξεκίνα να κρατάς σημειώσεις,start_transcription
+el,γράφε όσα λέω,start_transcription
+el,κατάγραψε τη συνάντηση,start_transcription
+el,κράτα πρακτικά,start_transcription
+el,θέλω να υπαγορεύσω κάτι,start_transcription
+el,σημείωσε τι θα πω,start_transcription
+el,ξεκινα καταγραφη,start_transcription
+el,γράψε το μάθημα,start_transcription
+el,μπορείς να κρατήσεις σημειώσεις;,start_transcription
+el,άρχισε να γράφεις,start_transcription
+el,ποιο είναι αυτό το τραγούδι;,none
+el,σβήσε τις σημειώσεις μου,none
+el,κλείσε την τηλεόραση,none
+el,τι μέρα είναι σήμερα;,none
+el,πες μου τα νέα,none
+el,ευχαριστώ πολύ,none
+el,πόσο μακριά είναι η Αθήνα;,none
+el,κάλεσε τον γιατρό,none
+el,δυνάμωσε την ένταση,none
+el,γεια σου ρομπότ,none
+en,can you put on a song?,play_mood_music
+en,I'd like some music,play_mood_music
+en,play something happy,play_mood_music
+en,pick a song for me,play_mood_music
+en,let's have some music,play_mood_music
+en,I feel like listening to something,play_mood_music
+en,any good songs?,play_mood_music
+en,play me a tune,play_mood_music
+en,put some music on,play_mood_music
+en,play something relaxing,play_mood_music
+en,start writing down what I say,start_transcription
+en,keep a record of this meeting,start_transcription
+en,transcribe the meeting,start_transcription
+en,I need to dictate something,start_transcription
+en,can you take some notes?,start_transcription
+en,jot this down,start_transcription
+en,record what I'm saying as text,start_transcription
+en,write this down for me,start_transcription
+en,start the notes,start_transcription
+en,take minutes,start_transcription
+en,what's the name of this song?,none
+en,delete my notes,none
+en,turn off the TV,none
+en,what day is it today?,none
+en,read me the news,none
+en,thank you very much,none
+en,how far is Athens?,none
+en,call the doctor,none
+en,turn up the volume,none
+en,hello robot,none

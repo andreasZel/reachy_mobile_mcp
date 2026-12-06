@@ -1,0 +1,119 @@
+# Evaluation
+
+How the system is measured, and the results so far. Each section says how to reproduce its numbers. `—` means not measured yet.
+
+| What | Status |
+|---|---|
+| Routing, typed text (keyword router, Laya on PC) | measured |
+| Routing, end to end (robot audio -> STT -> router) | needs the phone |
+| Mood, per frame and per command | needs real captures (#11) and a trained model (#12) |
+| Latency per stage | needs the phone |
+| Notes transcription (WER, lost audio) | needs the phone (#4, #15) |
+
+## 1. Routing
+
+Three labels: `play_mood_music`, `start_transcription`, `none` (anything else, the router answers `UNKNOWN` and the robot gets `error`).
+
+**Sets**
+- Tuning set: `spikes/laya/commands.csv`, 28 Greek + 28 English. The keyword stems were written while looking at it, so its scores are optimistic.
+- Held-out set: `evaluation/routing.csv`, 30 Greek + 30 English (10 per label per language), new phrasing only (the test checks that no text is in both sets). It includes hard negatives that mention a keyword but are not the command ("what's the name of this song?", "delete my notes"). Do not change the routers to fix misses on this set; add new phrases to the tuning set instead, otherwise it stops measuring anything.
+
+**Keyword router** (`.\gradlew.bat testDebugUnitTest --tests "*RoutingEvaluationTest*"`, writes `app/build/reports/evaluation/routing.md` with the confusion matrix and every miss)
+
+| Set | Greek | English | All |
+|---|---|---|---|
+| Tuning | 28/28 (1.000) | 28/28 (1.000) | 56/56 (1.000) |
+| Held-out | 23/30 (0.767) | 22/30 (0.733) | 45/60 (0.750) |
+
+Held-out confusion (rows true, columns predicted):
+
+| | PLAY_MUSIC | START_NOTES | UNKNOWN |
+|---|---|---|---|
+| PLAY_MUSIC | 16 | 0 | 4 |
+| START_NOTES | 0 | 13 | 7 |
+| UNKNOWN | 2 | 2 | 16 |
+
+Most misses are commands with no keyword stem ("play something happy", "jot this down", "κράτα πρακτικά", "άρχισε να γράφεις"); the 4 false positives are the hard negatives.
+
+**Laya, PC** (`laya-multilingual` fp32 on CPU, zero-shot; `spikes/laya/.venv/Scripts/python spikes/laya/baseline.py --data evaluation/routing.csv`)
+
+| Set | Greek | English | All | Confidence >= 0.8 |
+|---|---|---|---|---|
+| Tuning (#5) | 0.86 | 0.79 | 0.82 | 32/56 answered, all correct |
+| Held-out | 0.80 | 0.80 | 0.80 | 40/60 answered, 36 correct (0.90) |
+
+Median 326 ms per command on the PC. Laya and the keyword router miss mostly different phrases; the combination is #14's comparison.
+
+**End to end** (robot audio -> STT -> router, on the phone): record each held-out phrase as a WAV, send it with `node scripts/fake_robot.mjs --wav <file> --realtime`, and read the `transcript` and `route` columns of the latency log (section 3).
+
+| Router | Greek | English | All | STT failures |
+|---|---|---|---|---|
+| Keyword | — | — | — | — |
+| Laya + keyword fallback (#14) | — | — | — | — |
+
+## 2. Mood
+
+Classes `positive`, `neutral`, `negative`. Split by capture session, never by frame (`training/train.py`); the test session is never used for training or model choice.
+
+- **Per frame**: argmax of the model on each face crop, the same metric as `train.py`'s before/after report.
+- **Per command**: what the app does (`MoodEstimator`): frames of one capture are grouped by 5, probabilities averaged over frames with a face, top probability < 0.5 -> `neutral`, no face -> `neutral`. Fallbacks are counted separately.
+
+Run on the exported ONNX file, the one the phone loads:
+
+```
+cd training
+.venv\Scripts\python evaluate.py runs\<run>\mood_b0.onnx --sessions <test session>
+```
+
+It writes `runs/eval-<time>/report.md` (per-class precision, recall, F1 and confusion matrix) and `metrics.json`. The pretrained-only baseline is in the training run's `report.md`.
+
+| Model | Test session | Per-frame macro-F1 | Per-command macro-F1 | Neutral fallbacks |
+|---|---|---|---|---|
+| HSEmotion B0, classes summed (baseline) | — | — | n/a | n/a |
+| Fine-tuned B0 (`mood_b0.onnx`) | — | — | — | — |
+
+Per-class F1 and the confusion matrix of the fine-tuned model go here.
+
+## 3. Latency
+
+The app appends one row per robot command to `evaluation/latency.csv` in its external files dir (`LatencyLog`), times in ms from the moment the command audio is complete:
+
+| Column | Stage |
+|---|---|
+| `stt_ms` | speech recognition, all languages tried (`CommandTranscriber`) |
+| `route_ms` | routing |
+| `mood_ms` | `capture_frames` round trip + face crop + model (music only) |
+| `tool_ms` | MCP tool call (song start, or notes file + `start_stream`) |
+| `total_ms` | until the reply to the robot is sent |
+
+The row also has the transcript, language, route, mood and the STT error if any, so the same file gives end-to-end routing results. The robot-side time (`command_end` sent -> `idle` / `error` / `start_stream` received) comes from the fake robot's `--latency-csv`.
+
+```
+adb forward tcp:8765 tcp:8765
+node scripts/fake_robot.mjs --wav suggest_song.wav --jpeg face.jpg --realtime --latency-csv evaluation/results/robot.csv
+node scripts/latency_report.mjs --robot evaluation/results/robot.csv
+```
+
+`latency_report.mjs` pulls the phone's log to `evaluation/results/latency.csv` (git-ignored: it contains transcripts) and prints n, median, p90 and max per stage, overall and per route. Paste its tables here with the phone model and Android version.
+
+| Stage | n | median ms | p90 ms | max ms |
+|---|---|---|---|---|
+| stt_ms | — | — | — | — |
+| route_ms | — | — | — | — |
+| mood_ms | — | — | — | — |
+| tool_ms | — | — | — | — |
+| total_ms | — | — | — | — |
+| robot side, reply | — | — | — | — |
+
+The fake robot answers `capture_frames` at once from one JPEG, so `mood_ms` here leaves out the real camera; repeat with the robot for the final number.
+
+## 4. Notes transcription
+
+Measured with the long transcription harness (#4, "Long transcription test" screen): WER against a reference text and uncovered audio per mode, over a 5+ minute recording. #15's streaming transcriber is measured the same way.
+
+| Approach | Audio | WER | Uncovered audio | Longest gap |
+|---|---|---|---|---|
+| Single session (#10) | — | — | — | — |
+| Segmented session (#4) | — | — | — | — |
+| Restart with buffering (#4) | — | — | — | — |
+| Streaming (#15) | — | — | — | — |

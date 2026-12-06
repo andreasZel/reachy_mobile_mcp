@@ -69,9 +69,12 @@ class CommandExecutorTest {
 
     @Test
     fun musicUsesTheMoodSource() = run {
-        CommandExecutor(KeywordRouter(), host::client, { Mood.POSITIVE }).run(robot, "suggest a song")
+        val result = CommandExecutor(KeywordRouter(), host::client, { Mood.POSITIVE }).run(robot, "suggest a song")
         assertEquals(listOf("happy.mp3"), played)
         assertEquals(listOf<PhoneMessage>(PhoneMessage.Idle), sent)
+        assertEquals(Route.PLAY_MUSIC, result.route)
+        assertEquals(Mood.POSITIVE, result.mood)
+        assertTrue(result.moodMs != null && result.toolMs != null)
     }
 
     @Test
@@ -124,9 +127,10 @@ class CommandExecutorTest {
 
     @Test
     fun unknownCommandSendsError() = run {
-        executor.run(robot, "τι ώρα είναι;")
+        val result = executor.run(robot, "τι ώρα είναι;")
         assertEquals(listOf<PhoneMessage>(PhoneMessage.Error("Unknown command: τι ώρα είναι;")), sent)
         assertTrue(played.isEmpty())
+        assertEquals(CommandRun(Route.UNKNOWN, null, result.routeMs, null, null), result)
     }
 
     @Test
