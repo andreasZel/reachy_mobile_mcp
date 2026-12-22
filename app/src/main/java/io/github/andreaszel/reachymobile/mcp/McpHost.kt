@@ -65,7 +65,7 @@ class McpHost(private val server: Server) {
 
         private fun createNoteTaker(context: Context): NoteTaker {
             val log: (String) -> Unit = { Log.i(NOTES_TAG, it) }
-            return NoteTaker(File(filesDir(context), NoteTaker.DIR_NAME), PipeStreamRecognizer(context, log = log), onFinished = NotesLog(File(filesDir(context), NOTES_LOG_FILE))::append, log = log)
+            return NoteTaker(File(filesDir(context), NoteTaker.DIR_NAME), PipeStreamRecognizer(context, onDevice = false, log = log), onFinished = NotesLog(File(filesDir(context), NOTES_LOG_FILE))::append, log = log)
         }
 
         private fun filesDir(context: Context): File = context.applicationContext.let { it.getExternalFilesDir(null) ?: it.filesDir }

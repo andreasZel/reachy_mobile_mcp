@@ -32,6 +32,7 @@ class PipeStreamRecognizer(private val context: Context, private val onDevice: B
             val (read, write) = ParcelFileDescriptor.createPipe()
             val done = AtomicBoolean(false)
             var endOfSpeech: Long? = null
+            var partial: String? = null
             val writer = thread(name = "stt-stream-writer") { writeAudio(write, audio) }
             val teardown = {
                 done.compareAndSet(false, true).also { first ->
@@ -47,15 +48,20 @@ class PipeStreamRecognizer(private val context: Context, private val onDevice: B
                 if (teardown()) cont.resume(SessionOutcome(end, at, endOfSpeech))
             }
             val segment = { bundle: Bundle? ->
-                bundle?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)?.firstOrNull()?.takeIf { it.isNotBlank() }?.let { onSegment(HeardSegment(it, audio.position, firstWordMs(bundle))) }
+                val heard = RecognizedText.choose(listOfNotNull(RecognizedText.firstNonBlank(bundle?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION))), partial).firstOrNull()
+                partial = null
+                heard?.let { onSegment(HeardSegment(it, audio.position, bundle?.let(::firstWordMs))) }
             }
             recognizer.setRecognitionListener(object : RecognitionListener {
                 override fun onReadyForSpeech(params: Bundle?) {}
                 override fun onBeginningOfSpeech() {}
                 override fun onRmsChanged(rmsdB: Float) {}
                 override fun onBufferReceived(buffer: ByteArray?) {}
-                override fun onPartialResults(partialResults: Bundle?) {}
                 override fun onEvent(eventType: Int, params: Bundle?) {}
+
+                override fun onPartialResults(partialResults: Bundle?) {
+                    RecognizedText.firstNonBlank(partialResults?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION))?.let { partial = it }
+                }
 
                 override fun onEndOfSpeech() {
                     endOfSpeech = audio.position
@@ -77,6 +83,7 @@ class PipeStreamRecognizer(private val context: Context, private val onDevice: B
 
                 override fun onError(error: Int) {
                     val name = recognizerErrorName(error)
+                    if (!done.get() && (error == SpeechRecognizer.ERROR_NO_MATCH || error == SpeechRecognizer.ERROR_SPEECH_TIMEOUT)) segment(null)
                     finish(if (error == SpeechRecognizer.ERROR_NO_MATCH || error == SpeechRecognizer.ERROR_SPEECH_TIMEOUT) SessionEnd.Quiet(name) else SessionEnd.Failed(name))
                 }
             })
@@ -89,6 +96,7 @@ class PipeStreamRecognizer(private val context: Context, private val onDevice: B
         putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
         putExtra(RecognizerIntent.EXTRA_LANGUAGE, language)
         putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 1)
+        putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
         putExtra(RecognizerIntent.EXTRA_AUDIO_SOURCE, source)
         putExtra(RecognizerIntent.EXTRA_AUDIO_SOURCE_ENCODING, AudioFormat.ENCODING_PCM_16BIT)
         putExtra(RecognizerIntent.EXTRA_AUDIO_SOURCE_CHANNEL_COUNT, 1)

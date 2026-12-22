@@ -29,6 +29,8 @@ Status: `todo` · `in progress` · `done` · `blocked` · `dropped`
 | 2026-12-06 | Routing is scored on a frozen held-out set (`evaluation/routing.csv`); `spikes/laya/commands.csv` is the tuning set. Routers are never changed to fix held-out misses |
 | 2026-12-06 | App routes with `LayaRouter` (Laya int8 when top probability >= 0.8, else keyword); without the Laya files it is the keyword router. Laya model and tokenizer are pushed to `models/`, not bundled. Final keep/drop waits for #5's phone numbers |
 | 2026-12-06 | JVM unit tests use desktop `onnxruntime` 1.17.3 (newer versions crash with the JDKs' bundled `msvcp140.dll`); int8 results are compared only on the app's runtime version |
+| 2026-12-23 | Commands and notes use the default recognizer (`onDevice = false`): the on-device engine on the Redmi Note 12 Pro has no el-GR (not even downloadable), and the default one (`com.google.android.tts`) takes `EXTRA_AUDIO_SOURCE` |
+| 2026-12-23 | Both engines put the words in partials and often end with an empty final (or `NO_MATCH`) with `EXTRA_AUDIO_SOURCE`, so the recognizers ask for partials and use the last one when the final is empty (`RecognizedText`) |
 
 ## Tasks
 
@@ -220,3 +222,27 @@ Issue #16 · `feat/16-evaluation` · **in progress** · needs #13, #15 (branched
 - [ ] PR
 
 Notes: Routing: `evaluation/routing.csv` is new phrasing only, 10 per label per language, with hard negatives ("delete my notes"); don't tune routers on it (new phrases go to `spikes/laya/commands.csv`). `RoutingEvaluation` (test sources, works on any `Router`, so #14 reuses it) + `RoutingEvaluationTest` writes `app/build/reports/evaluation/routing.md`; it measures, it doesn't gate. Keyword router held-out: 0.767 el, 0.733 en (1.000 on the tuning set); misses are commands with no stem and the hard negatives. Laya fp32 on PC held-out (`baseline.py --data evaluation/routing.csv`): 0.80 el, 0.80 en, gate >= 0.8 answers 40/60 with 4 wrong; it misses mostly different phrases than the keyword router. Mood: `training/evaluate.py <onnx> --sessions <test>` runs the exported ONNX per frame (argmax) and per command (crops.csv frames grouped per capture by 5, averaged, top < 0.5 or no face -> `neutral`, fallbacks counted), reusing `train.py`'s `metrics`/`table`; smoke-tested on synthetic crops only. Latency: `CommandExecutor.run` returns `CommandRun` (route, mood, route/mood/tool ms), `CommandHandler` adds STT and total and calls `onTimed` -> `evaluation/LatencyLog` appends `evaluation/latency.csv` in the external files dir (also has transcript, language, route, mood, STT error, so it doubles as the end-to-end routing log); Logcat line `Command took ...`. `fake_robot.mjs --latency-csv <file>` appends robot-side `command_end` -> first message / reply ms. `node scripts/latency_report.mjs [--robot <csv>]` pulls the log to `evaluation/results/` (git-ignored, has transcripts) and prints n/median/p90/max per stage and route. `--latency-csv` is not yet run against a live server. Tests: `RoutingEvaluationTest`, `LatencyLogTest`, timing asserts in `CommandExecutorTest` and `CommandHandlerTest`. Notes (on `feat/16-notes-evaluation`): `StreamTranscriber` records what each session heard (start to end of speech, to its end in segmented mode, a failed session only to its last result) and `StreamSummary.uncovered` lists the rest (`AudioSpan.uncovered`, same rule as #4's report). This shows a real loss case: a session that fails after end of speech with no result is skipped past (resume at end of speech minus overlap), so its audio is never heard. `NoteTaker` counts audio dropped over the backlog cap, adds `N s not heard` to the footer and calls `onFinished(NotesRun)` -> `evaluation/NotesLog` appends `evaluation/notes.csv` (also on failure, with the error). `LatencyLog` and `NotesLog` share `CsvFile`. `node scripts/notes_report.mjs --ref long.txt` pulls `notes/` + `notes.csv` to `evaluation/results/`, scores the newest notes file: WER (`scripts/lib/notes_metrics.mjs`, ports `TextNormalizer` + `WordAlignment`), coverage from the CSV row, unheard spans, longest missed reference runs with the segment time before them; prints the `docs/evaluation.md` section 4 row. `scripts/lib/csv.mjs` is the CSV parser both report scripts use. Smoke-tested on synthetic files only. Tests: `NotesLogTest`, coverage cases in `StreamTranscriberTest` / `NoteTakerTest`, `node --test scripts/lib/notes_metrics.test.mjs`.
+
+### 19. Support Android versions below 13
+Issue #19 · `feat/19-lower-min-sdk` · **todo**
+- [ ] Lowest `minSdk` the stack allows (Ktor, MCP SDK, ONNX Runtime, MediaPipe, Compose, `connectedDevice` service), recorded in Decisions
+- [ ] STT fallback for API < 33 that still uses the robot's audio (e.g. Vosk / whisper.cpp / online), Greek + English, recorded in Decisions
+- [ ] Fallback behind `SpeechToText` / `StreamRecognizer`, picked by API level; API 33+ stays on `EXTRA_AUDIO_SOURCE`
+- [ ] Other API 33+ calls gated with `SDK_INT` checks
+- [ ] `assembleDebug`, `lintDebug` and tests pass
+- [ ] Command, mood and notes flows on the Redmi Note 4 (Android 7.0, API 24)
+- [ ] PR
+
+Notes: `minSdk = 33` exists only because `EXTRA_AUDIO_SOURCE` (feed the robot's PCM to `SpeechRecognizer`) is API 33+. Found 2026-12-22 when the Redmi Note 4 couldn't install the app.
+
+### 20. STT returns nothing on a real phone
+Issue #20 · `fix/20-stt-results` · **in progress** (branched from `feat/16-notes-evaluation`)
+- [x] `EXTRA_PARTIAL_RESULTS` in `PcmRecognizer` and `PipeStreamRecognizer`; last partial used when the final is empty or ends with `NO_MATCH` / speech timeout; segment results reset it (`RecognizedText`)
+- [x] Commands and notes on the default recognizer (`onDevice = false` in `ServerService`, `McpHost`)
+- [x] `RecognizedTextTest`; `testDebugUnitTest`, `assembleDebug`, `lintDebug` pass
+- [x] Phone (Redmi Note 12 Pro, Android 14): `fake_robot.mjs --realtime` with a recorded "play some music" -> `Text(play some music, el-GR, PLAY_MUSIC)`, `capture_frames 5`, then `No songs listed for mood neutral` (no song list on the phone yet)
+- [ ] A Greek command on the phone
+- [ ] Notes on the phone with the partial fallback
+- [ ] PR
+
+Notes: found with `reachy_smarthome` on the PC SDK simulator over `adb forward tcp:8765 tcp:8765`. Before the fix, every command gave `en-US: no speech recognized`; the Speech test screen showed partials `Place some music`, then `RESULT (empty)`.

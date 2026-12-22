@@ -25,6 +25,7 @@ class PcmRecognizer(private val context: Context, private val onDevice: Boolean 
             val recognizer = create()
             val (read, write) = ParcelFileDescriptor.createPipe()
             val done = AtomicBoolean(false)
+            var partial: String? = null
             val writer = thread(name = "stt-command-writer") { writeAudio(write, pcm) }
             val finish = {
                 done.compareAndSet(false, true).also { first ->
@@ -41,16 +42,19 @@ class PcmRecognizer(private val context: Context, private val onDevice: Boolean 
                 override fun onRmsChanged(rmsdB: Float) {}
                 override fun onBufferReceived(buffer: ByteArray?) {}
                 override fun onEndOfSpeech() {}
-                override fun onPartialResults(partialResults: Bundle?) {}
                 override fun onEvent(eventType: Int, params: Bundle?) {}
 
+                override fun onPartialResults(partialResults: Bundle?) {
+                    RecognizedText.firstNonBlank(partialResults?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION))?.let { partial = it }
+                }
+
                 override fun onResults(results: Bundle?) {
-                    if (finish()) cont.resume(results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION).orEmpty())
+                    if (finish()) cont.resume(RecognizedText.choose(results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION).orEmpty(), partial))
                 }
 
                 override fun onError(error: Int) {
                     if (!finish()) return
-                    if (error == SpeechRecognizer.ERROR_NO_MATCH || error == SpeechRecognizer.ERROR_SPEECH_TIMEOUT) cont.resume(emptyList())
+                    if (error == SpeechRecognizer.ERROR_NO_MATCH || error == SpeechRecognizer.ERROR_SPEECH_TIMEOUT) cont.resume(RecognizedText.choose(emptyList(), partial))
                     else cont.resumeWithException(SttException("Speech recognizer error ${recognizerErrorName(error)}"))
                 }
             })
@@ -65,6 +69,7 @@ class PcmRecognizer(private val context: Context, private val onDevice: Boolean 
         putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
         putExtra(RecognizerIntent.EXTRA_LANGUAGE, language)
         putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, MAX_RESULTS)
+        putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
         putExtra(RecognizerIntent.EXTRA_AUDIO_SOURCE, source)
         putExtra(RecognizerIntent.EXTRA_AUDIO_SOURCE_ENCODING, AudioFormat.ENCODING_PCM_16BIT)
         putExtra(RecognizerIntent.EXTRA_AUDIO_SOURCE_CHANNEL_COUNT, 1)
