@@ -57,7 +57,7 @@ class ServerService : LifecycleService() {
         val log: (String) -> Unit = { Log.i(TAG, it) }
         val router = LayaHost.router(this)
         lifecycleScope.launch(Dispatchers.Default) { LayaHost.preload(this@ServerService) }
-        val handler = CommandHandler(CommandTranscriber(PcmRecognizer(this, log = log), router), CommandExecutor(router, McpHost.get(this)::client, MoodHost.source(this)::mood, log), McpHost.noteTaker(this), CommandLog::add, LatencyLog(File(getExternalFilesDir(null), LATENCY_FILE))::append, log)
+        val handler = CommandHandler(CommandTranscriber(PcmRecognizer(this, onDevice = false, log = log), router), CommandExecutor(router, McpHost.get(this)::client, MoodHost.source(this)::mood, log), McpHost.noteTaker(this), CommandLog::add, LatencyLog(File(getExternalFilesDir(null), LATENCY_FILE))::append, log)
         val robotServer = RobotServer(port, handler, log) { robot -> ServerStatus.updateRobot(robot); ServerStatus.update(ServerState.Running(port, robot != null)) }
         server = robotServer
         lifecycleScope.launch(Dispatchers.IO) {
